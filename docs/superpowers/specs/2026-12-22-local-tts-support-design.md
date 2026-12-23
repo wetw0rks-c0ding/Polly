@@ -1,6 +1,6 @@
 # Local TTS Support For LM Studio, Ollama, And Homelab Servers
 
-Status: proposed (2026-12-22)
+Status: proposed (2026-12-22). Prior-art research: `docs/research/2026-12-23-tts-ecosystem-comparison.md`.
 
 ## Overview
 
@@ -51,7 +51,7 @@ As of 2026-12-22:
 
 - The OpenAI-compatible provider exposes presets `kokoro`, `localai`, `chatterbox`, `ollama`, and `lmstudio` from one `PRESETS` table in `audiobook_generator/tts_providers/openai_tts_provider.py`.
 - `ollama` defaults to base URL `http://localhost:11434/v1`, model `phonon`, output format `wav`, and no fixed voice; the user supplies a voice from discovery or `--voice_name`.
-- `lmstudio` defaults to base URL `http://localhost:8880/v1`, no fixed model or voice, and output format `mp3`; discovery or explicit `--model_name`/`--voice_name` fills the rest.
+- `lmstudio` defaults to base URL `http://localhost:1234/v1` (LM Studio's server port), no fixed model or voice, and output format `mp3`; discovery or explicit `--model_name`/`--voice_name` fills the rest. The LMS_Speaks speech plugin listens on 8880 by default, so its users override the URL; two presets must not share one default URL.
 - CLI `--openai_preset` choices are derived from `PRESETS` so every listed preset is accepted and unknown presets still fail with a usage error.
 - Existing preset URLs and defaults for Kokoro, LocalAI, and Chatterbox remain unchanged; output format now also has a preset default in the same table.
 
