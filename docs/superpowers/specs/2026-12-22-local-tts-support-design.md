@@ -61,7 +61,7 @@ As of 2026-12-22:
 - An explicit OpenAI-compatible base URL whose host is `localhost`, loopback IP, RFC1918/ULA private IP, `host.docker.internal`, `*.local`, `*.lan`, `*.home`, `*.home.arpa`, or a single-label Docker service name is keyless unless `OPENAI_COMPATIBLE_API_KEY` is set.
 - Public hostnames and public IPs require `OPENAI_COMPATIBLE_API_KEY` exactly as today; official `api.openai.com` behavior and legacy `OPENAI_BASE_URL` warning behavior are unchanged.
 - `OPENAI_API_KEY` is never sent to any non-official endpoint, including local presets and private LAN URLs.
-- Local endpoints report `CostEstimate(kind="free", amount=0.0, note="Local OpenAI-compatible endpoint")`; public compatible endpoints remain `unknown`.
+- Loopback/local-name endpoints report `CostEstimate(kind="free", amount=0.0, note="Local OpenAI-compatible endpoint")`; private-LAN and public compatible endpoints remain `unknown` (keyless is separate from free, matching `docs/providers.md`).
 - Server endpoint profiles keep per-profile URL validation and SSRF controls: loopback is allowed by default, private LAN addresses require `allow_private: true`, redirects/compression/response-size caps remain in force.
 
 ### FR3: Server profiles and WebUI parity
