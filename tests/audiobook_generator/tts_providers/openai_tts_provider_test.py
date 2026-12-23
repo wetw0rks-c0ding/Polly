@@ -296,6 +296,49 @@ class TestOpenAiTtsProvider(unittest.TestCase):
                 self.assertEqual(config.output_format, "mp3")
                 self.assertEqual(provider.get_output_file_extension(), "mp3")
 
+    def test_private_lan_endpoint_is_keyless_with_unknown_cost(self):
+        config = get_openai_config()
+        config.openai_base_url = "http://192.168.1.20:8004/v1"
+        provider = OpenAITTSProvider(config)
+        self.assertEqual(provider.endpoint.key, "not-needed")
+        self.assertIsNone(provider.endpoint.discovery_key)
+        self.assertFalse(provider.is_free())
+        self.assertEqual(provider.get_cost_estimate(100).kind, "unknown")
+
+    def test_local_preset_never_sends_openai_key(self):
+        os.environ["OPENAI_API_KEY"] = "canary"
+        os.environ.pop("OPENAI_COMPATIBLE_API_KEY", None)
+        config = GeneralConfig(None)
+        config.openai_preset = "ollama"
+        config.voice_name = "Zoey"
+        provider = OpenAITTSProvider(config)
+        self.assertEqual(provider.endpoint.key, "not-needed")
+        self.assertIsNone(provider.endpoint.discovery_key)
+        self.assertNotIn("canary", (provider.endpoint.key, provider.endpoint.discovery_key))
+
+    def test_public_compatible_endpoint_requires_key(self):
+        config = get_openai_config()
+        config.openai_base_url = "https://tts.example.com/v1"
+        provider = OpenAITTSProvider(config)
+        self.assertIsNone(provider.endpoint.key)
+        with self.assertRaisesRegex(ValueError, "OPENAI_COMPATIBLE_API_KEY"):
+            _ = provider.client
+
+    def test_local_host_rules(self):
+        for host in (
+            "localhost", "LOCALHOST.", "127.0.0.1", "::1", "10.2.3.4",
+            "172.16.0.1", "192.168.1.20", "fd00::1", "host.docker.internal",
+            "tts.local", "tts.lan", "box.home", "tts.home.arpa", "ollama",
+        ):
+            with self.subTest(host=host):
+                self.assertTrue(openai_tts._local_host(host))
+        for host in ("api.openai.com", "8.8.8.8", "tts.example.org", "2001:4860:4860::8888"):
+            with self.subTest(host=host):
+                self.assertFalse(openai_tts._local_host(host))
+        self.assertTrue(openai_tts.is_local_endpoint(httpx.URL("http://[::1]:8000/v1")))
+        self.assertTrue(openai_tts.is_local_endpoint(httpx.URL("http://tts.lan:8000/v1")))
+        self.assertFalse(openai_tts.is_local_endpoint(httpx.URL("https://tts.example.com/v1")))
+
     def test_transport_uses_inspected_credentials_and_refuses_redirects(self):
         config = get_openai_config()
         config.openai_base_url = "https://compatible.invalid/prefix/v1"

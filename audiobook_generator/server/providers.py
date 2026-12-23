@@ -287,17 +287,27 @@ def profile(config, identifier):
 def endpoint(config, identifier):
     from audiobook_generator.tts_providers.openai_tts_provider import (
         Endpoint,
+        is_local_endpoint,
         is_local_preset,
     )
 
     item = profile(config, identifier)
     official = identifier == "official"
+    url = httpx.URL(item["url"])
     key = _profile_key(config, identifier)
+    keyless = key if item.get("key_env") else "not-needed"
+    # Keyless auth may cover any local host; free pricing stays preset-based.
+    if (
+        not keyless
+        and item.get("key_env") == "OPENAI_COMPATIBLE_API_KEY"
+        and is_local_endpoint(url, item.get("preset"))
+    ):
+        keyless = "not-needed"
     return Endpoint(
         item["url"],
         official,
-        is_local_preset(httpx.URL(item["url"]), item.get("preset")),
-        key if item.get("key_env") else "not-needed",
+        is_local_preset(url, item.get("preset")),
+        keyless,
         key,
     )
 

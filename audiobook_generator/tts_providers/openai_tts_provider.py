@@ -71,10 +71,44 @@ class Endpoint:
     discovery_key: str | None = field(repr=False)
 
 
+def _host(url: httpx.URL) -> str:
+    return url.raw_host.decode("ascii").removesuffix(".")
+
+
+def _loopback(host: str) -> bool:
+    try:
+        return ip_address(host).is_loopback
+    except ValueError:
+        return host == "localhost"
+
+
+def _local_host(host: str) -> bool:
+    """True for loopback, private, or local-network hostnames and IPs."""
+    host = host.lower().rstrip(".")
+    if not host:
+        return False
+    try:
+        address = ip_address(host)
+    except ValueError:
+        pass
+    else:
+        return address.is_loopback or address.is_private
+    if host == "host.docker.internal":
+        return True
+    if host.endswith((".local", ".lan", ".home", ".home.arpa")):
+        return True
+    # A single-label name is a Docker service or local machine name, never a public FQDN.
+    return "." not in host
+
+
+def is_local_endpoint(url: httpx.URL, preset: str | None = None) -> bool:
+    return _local_host(_host(url))
+
+
 def is_local_preset(url: httpx.URL, preset: str | None) -> bool:
     if preset not in PRESETS:
         return False
-    host = url.raw_host.decode("ascii").removesuffix(".")
+    host = _host(url)
     try:
         return ip_address(host).is_loopback
     except ValueError:
@@ -98,15 +132,16 @@ def resolve_endpoint(config: GeneralConfig) -> Endpoint:
         raise ValueError("Credentials in the OpenAI base URL are not allowed")
     if url.scheme not in ("http", "https") or not url.host or url.query or url.fragment:
         raise ValueError("Expected an HTTP(S) OpenAI base URL without query or fragment")
-    host = url.raw_host.decode("ascii").removesuffix(".")
+    host = _host(url)
     official = url.scheme == "https" and host == "api.openai.com" and url.port in (None, 443)
     local_preset = is_local_preset(url, config.openai_preset)
+    local_endpoint = is_local_endpoint(url, config.openai_preset)
     compatible = os.getenv("OPENAI_COMPATIBLE_API_KEY") or None
     if official and override is None and not preset:
         key = os.getenv("OPENAI_API_KEY")
     elif compatible:
         key = compatible
-    elif local_preset:
+    elif local_endpoint:
         key = "not-needed"
     elif override is None and env_url and not preset:
         # Keep the pre-preset environment pair for synthesis only.
@@ -275,7 +310,7 @@ class OpenAITTSProvider(BaseTTSProvider):
 
     def get_cost_estimate(self, total_chars):
         if self.is_free():
-            return CostEstimate("free", 0.0, "Local OpenAI-compatible preset")
+            return CostEstimate("free", 0.0, "Local OpenAI-compatible endpoint")
         if not self.endpoint.official:
             return CostEstimate("unknown", note="Check pricing with the configured endpoint operator.")
         model = self.config.model_name
