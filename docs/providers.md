@@ -80,6 +80,8 @@ export ETA_OPENAI_ENDPOINTS='{"ollama":{"url":"http://192.168.1.20:11434/v1","pr
 
 A private LAN endpoint is keyless but has unknown cost because Polly cannot see the server's rates; review the quote. A profile without `allow_private` still refuses a private address. Voice discovery is optional: if the server has no `/audio/voices` route, the CLI warns and you can still enter `--voice_name`, and for `ollama` and `lmstudio` it does not invent cloud voice names.
 
+Resume records do not store the preset name: they fingerprint the endpoint, model, voice and output format. If you switch presets on the same output folder while forcing identical model, voice and format, `--skip_existing` can reuse audio from the previous preset. Use a fresh output folder when you change presets.
+
 ## Gemini TTS
 
 Set `GOOGLE_API_KEY` (preferred) or `GEMINI_API_KEY`. The default model is `gemini-3.8-flash-tts` and the default voice is `Kore`.

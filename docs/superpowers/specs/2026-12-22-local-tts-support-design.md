@@ -60,7 +60,7 @@ As of 2026-12-22:
 - A recognized local preset on a loopback/local host is keyless (`not-needed`) unless `OPENAI_COMPATIBLE_API_KEY` is set.
 - An explicit OpenAI-compatible base URL whose host is `localhost`, loopback IP, RFC1918/ULA private IP, `host.docker.internal`, `*.local`, `*.lan`, `*.home`, `*.home.arpa`, or a single-label Docker service name is keyless unless `OPENAI_COMPATIBLE_API_KEY` is set.
 - Public hostnames and public IPs require `OPENAI_COMPATIBLE_API_KEY` exactly as today; official `api.openai.com` behavior and legacy `OPENAI_BASE_URL` warning behavior are unchanged.
-- `OPENAI_API_KEY` is never sent to any non-official endpoint, including local presets and private LAN URLs.
+- `OPENAI_API_KEY` is never sent to any non-official endpoint, including local presets and private LAN URLs. The pre-existing legacy `OPENAI_BASE_URL` + `OPENAI_API_KEY` pair remains for compatibility (it logs a warning) and is the documented exception.
 - Loopback/local-name endpoints report `CostEstimate(kind="free", amount=0.0, note="Local OpenAI-compatible endpoint")`; private-LAN and public compatible endpoints remain `unknown` (keyless is separate from free, matching `docs/providers.md`).
 - Server endpoint profiles keep per-profile URL validation and SSRF controls: loopback is allowed by default, private LAN addresses require `allow_private: true`, redirects/compression/response-size caps remain in force.
 
@@ -83,7 +83,7 @@ As of 2026-12-22:
 - Synthesis uses the resolved preset's output format when the user did not choose one; Ollama defaults to `wav`, other presets keep `mp3`.
 - Each response chunk must be non-empty and the merged/validated chapter must decode with the existing ffmpeg validation; a server returning unplayable or empty audio fails with the existing safe diagnostic (`no_audio` or `invalid_audio`) and never publishes a corrupt chapter.
 - Connection failures, timeouts, and authentication failures map to the existing diagnostic vocabulary; docs/troubleshooting explain the common local causes (Ollama below 0.40.11, wrong port, missing LM Studio speech plugin, `allow_private` not set for a LAN URL).
-- Local audio continues to use existing pause markers, chunking, retry/merge, tagging, manifest fingerprinting (`synthesis_options` includes `openai_preset`, endpoint SHA, model, voice), and `--skip_existing` behavior.
+- Local audio continues to use existing pause markers, chunking, retry/merge, tagging, manifest fingerprinting (`synthesis_options` includes endpoint SHA, model, voice and output format; `openai_preset` itself is deliberately not added, because that would invalidate every existing preset manifest - switching presets with identical model/voice/format is a documented reuse edge), and `--skip_existing` behavior.
 
 ### FR6: Documentation and copy
 
