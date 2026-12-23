@@ -438,6 +438,21 @@ class TestOpenAiTtsProvider(unittest.TestCase):
         with self.assertLogs(openai_tts.logger, "WARNING"):
             self.assertEqual(discover(config)[0]["id"], "af_bella")
 
+    @patch.object(openai_tts.httpx, "stream")
+    @patch.dict(os.environ, {}, clear=True)
+    def test_openai_compatible_voice_discovery_failure_is_empty_for_ollama(
+        self, stream
+    ):
+        stream.side_effect = httpx.ConnectError("offline")
+        for preset in ("ollama", "lmstudio"):
+            with self.subTest(preset=preset):
+                config = GeneralConfig(None)
+                config.openai_preset = preset
+                with self.assertLogs(openai_tts.logger, "WARNING"):
+                    self.assertEqual(
+                        openai_tts.list_openai_compatible_voices(config), []
+                    )
+
 
 if __name__ == '__main__':
     unittest.main()

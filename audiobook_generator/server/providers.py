@@ -326,12 +326,15 @@ class ProfileTransport(httpx.HTTPTransport):
 
     def handle_request(self, request):
         url = request.url
+        base = self.base.path.rstrip("/")
         if (url.scheme, url.host, url.port) != (
             self.base.scheme,
             self.base.host,
             self.base.port,
         ) or url.path not in {
-            self.base.path.rstrip("/") + "/audio/" + p for p in ("voices", "speech")
+            base + "/audio/voices",
+            base + "/audio/speech",
+            base + "/models",
         }:
             raise ValueError("Unexpected destination")
         addresses = socket.getaddrinfo(
@@ -361,7 +364,10 @@ class ProfileTransport(httpx.HTTPTransport):
             response.close()
             raise ValueError("Invalid endpoint response")
         response.stream = LimitedStream(
-            response.stream, 2 << 20 if url.path.endswith("/voices") else 64 << 20
+            response.stream,
+            2 << 20
+            if url.path.endswith(("/voices", "/models"))
+            else 64 << 20,
         )
         return response
 
@@ -383,42 +389,70 @@ class LimitedStream(httpx.SyncByteStream):
         self.stream.close()
 
 
-def discover(config, identifier):
-    from audiobook_generator.tts_providers.openai_tts_provider import (
-        get_openai_supported_voices,
-    )
-
+def _discovery_ids(config, identifier, path, keys):
     ep = endpoint(config, identifier)
-    if ep.official:
-        return get_openai_supported_voices(), "catalog"
     item = profile(config, identifier)
     headers = (
         {"Authorization": "Bearer " + ep.discovery_key} if ep.discovery_key else {}
     )
+    with httpx.Client(
+        transport=ProfileTransport(item),
+        trust_env=False,
+        follow_redirects=False,
+        timeout=5,
+    ) as client:
+        body = client.get(ep.url + path, headers=headers).raise_for_status().json()
+    items = next(
+        (body[key] for key in keys if isinstance(body, dict) and key in body), None
+    )
+    if not isinstance(items, list) or not 1 <= len(items) <= 512:
+        raise ValueError
+    ids = [v["id"] if isinstance(v, dict) else v for v in items]
+    if not all(
+        isinstance(v, str)
+        and re.fullmatch(r"[\w .:-]{1,128}", v)
+        and (not ep.discovery_key or ep.discovery_key not in v)
+        for v in ids
+    ):
+        raise ValueError
+    return ids
+
+
+def discover(config, identifier):
+    from audiobook_generator.tts_providers.openai_tts_provider import (
+        VOICE_FALLBACKS,
+        get_openai_supported_voices,
+    )
+
+    if endpoint(config, identifier).official:
+        return get_openai_supported_voices(), "catalog"
     try:
-        with httpx.Client(
-            transport=ProfileTransport(item),
-            trust_env=False,
-            follow_redirects=False,
-            timeout=5,
-        ) as client:
-            response = client.get(ep.url + "/audio/voices", headers=headers)
-            voices = response.raise_for_status().json()["voices"]
-            if not isinstance(voices, list) or not 1 <= len(voices) <= 512:
-                raise ValueError
-            ids = [v["id"] if isinstance(v, dict) else v for v in voices]
-            if not all(
-                isinstance(v, str)
-                and re.fullmatch(r"[\w .:-]{1,128}", v)
-                and (not ep.discovery_key or ep.discovery_key not in v)
-                for v in ids
-            ):
-                raise ValueError
-            return ids, "live"
+        return _discovery_ids(config, identifier, "/audio/voices", ("voices",)), "live"
     except (httpx.HTTPError, OSError, TypeError, ValueError, KeyError, RecursionError):
-        return ["af_bella"] if item.get(
-            "preset"
-        ) == "kokoro" else get_openai_supported_voices(), "fallback"
+        preset = profile(config, identifier).get("preset")
+        fallback = VOICE_FALLBACKS.get(preset)
+        return (
+            list(fallback)
+            if fallback is not None
+            else get_openai_supported_voices()
+        ), "fallback"
+
+
+def discover_models(config, identifier):
+    from audiobook_generator.tts_providers.openai_tts_provider import (
+        PRESETS,
+        get_openai_supported_models,
+    )
+
+    if endpoint(config, identifier).official:
+        return get_openai_supported_models(), "catalog"
+    try:
+        return _discovery_ids(config, identifier, "/models", ("data", "models")), "live"
+    except (httpx.HTTPError, OSError, TypeError, ValueError, KeyError, RecursionError):
+        entry = PRESETS.get(profile(config, identifier).get("preset"))
+        return (
+            [entry.model] if entry and entry.model else get_openai_supported_models()
+        ), "fallback"
 
 
 class VoiceCache:
@@ -523,16 +557,8 @@ def choices(config, name, source, params, cache=None):
         )
     else:
         identifier = params.get("endpoint_id", "official")
-        item = profile(config, identifier)
         if source == "models":
-            if item.get("preset") == "kokoro":
-                values = ["tts-1"]
-            else:
-                from audiobook_generator.tts_providers.openai_tts_provider import (
-                    get_openai_supported_models,
-                )
-
-                values = get_openai_supported_models()
+            values, provenance = discover_models(config, identifier)
         else:
             values, provenance = (
                 cache.get(identifier) if cache else discover(config, identifier)

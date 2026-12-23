@@ -44,6 +44,14 @@ def get_openai_supported_voices():
 def get_openai_supported_models():
     return ["gpt-4o-mini-tts", "tts-1", "tts-1-hd"]
 
+# Voices offered when discovery fails. Local speech servers must not be
+# presented with cloud voice names they may not support.
+VOICE_FALLBACKS = {
+    "kokoro": ["af_bella"],
+    "ollama": [],
+    "lmstudio": [],
+}
+
 @dataclass(frozen=True)
 class Preset:
     url: str
@@ -188,8 +196,7 @@ def list_openai_compatible_voices(config: GeneralConfig) -> list[dict]:
                 "Voice discovery failed (%s). Showing suggestions. Use --voice_name to override.",
                 redact_message(exc),
             )
-            if config.openai_preset == "kokoro":
-                suggestions = ["af_bella"]
+            suggestions = VOICE_FALLBACKS.get(config.openai_preset, suggestions)
     return [{"id": name, "name": name} for name in suggestions]
 
 

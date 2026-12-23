@@ -5,7 +5,7 @@ import tempfile
 import unittest
 import zipfile
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 import httpx
 from fastapi.testclient import TestClient
@@ -22,6 +22,8 @@ from audiobook_generator.server.providers import (
     ProfileTransport,
     build_general_config,
     choices,
+    discover,
+    discover_models,
     endpoint,
     fields,
     installed_models,
@@ -295,6 +297,96 @@ class PolicyTests(unittest.TestCase):
                 transport.handle_request(
                     httpx.Request("GET", "https://example.org/v1/audio/voices")
                 )
+
+    def test_transport_allows_models_path(self):
+        with ProfileTransport({"url": "https://example.org/v1"}) as transport:
+            with (
+                patch(
+                    "socket.getaddrinfo",
+                    return_value=[(0, 0, 0, 0, ("93.184.216.34", 443))],
+                ),
+                patch.object(
+                    httpx.HTTPTransport,
+                    "handle_request",
+                    return_value=httpx.Response(200),
+                ),
+            ):
+                response = transport.handle_request(
+                    httpx.Request("GET", "https://example.org/v1/models")
+                )
+            self.assertEqual(response.status_code, 200)
+            with self.assertRaises(ValueError):
+                transport.handle_request(
+                    httpx.Request("GET", "https://example.org/v1/other")
+                )
+
+    @staticmethod
+    def http_client(body):
+        response = Mock()
+        response.raise_for_status.return_value = response
+        response.json.return_value = body
+        client = MagicMock()
+        client.__enter__.return_value = client
+        client.get.return_value = response
+        return client
+
+    @patch("audiobook_generator.server.providers.httpx.Client")
+    def test_model_discovery_parses_openai_data_list(self, client):
+        client.return_value = self.http_client(
+            {"data": [{"id": "phonon"}, {"id": "phonon:latest"}]}
+        )
+        self.assertEqual(
+            discover_models(self.config, "ollama"),
+            (["phonon", "phonon:latest"], "live"),
+        )
+        client.return_value = self.http_client({"models": ["tts-1", {"id": "tts-1-hd"}]})
+        self.assertEqual(
+            discover_models(self.config, "lmstudio"), (["tts-1", "tts-1-hd"], "live")
+        )
+
+    @patch("audiobook_generator.server.providers.httpx.Client")
+    def test_model_discovery_falls_back_to_preset_default(self, client):
+        client.side_effect = OSError("offline")
+        self.assertEqual(discover_models(self.config, "ollama"), (["phonon"], "fallback"))
+        self.config.openai_endpoints["kokoro"] = dict(
+            url="http://localhost:8880/v1", preset="kokoro"
+        )
+        self.assertEqual(discover_models(self.config, "kokoro"), (["tts-1"], "fallback"))
+        client.side_effect = None
+        client.return_value = self.http_client({"data": []})
+        self.assertEqual(discover_models(self.config, "ollama"), (["phonon"], "fallback"))
+
+    @patch("audiobook_generator.server.providers.httpx.Client")
+    def test_voice_discovery_falls_back_empty_for_local_preset(self, client):
+        client.side_effect = OSError("offline")
+        for identifier in ("ollama", "lmstudio"):
+            with self.subTest(identifier=identifier):
+                self.assertEqual(discover(self.config, identifier), ([], "fallback"))
+        self.config.openai_endpoints["kokoro"] = dict(
+            url="http://localhost:8880/v1", preset="kokoro"
+        )
+        self.assertEqual(discover(self.config, "kokoro"), (["af_bella"], "fallback"))
+
+    @patch("audiobook_generator.server.providers.httpx.Client")
+    def test_choices_model_uses_discovery_for_local_endpoint(self, client):
+        client.return_value = self.http_client({"data": [{"id": "phonon"}]})
+        result = choices(self.config, "openai", "models", {"endpoint_id": "ollama"})
+        self.assertEqual([item["value"] for item in result["items"]], ["phonon"])
+        self.assertEqual((result["source"], result["warning_code"]), ("live", None))
+        client.side_effect = OSError("offline")
+        result = choices(self.config, "openai", "models", {"endpoint_id": "ollama"})
+        self.assertEqual([item["value"] for item in result["items"]], ["phonon"])
+        self.assertEqual(
+            (result["source"], result["warning_code"]),
+            ("fallback", "discovery_failed"),
+        )
+
+    def test_manual_model_and_voice_work_when_discovery_is_empty(self):
+        c = self.build(
+            "openai",
+            dict(endpoint_id="ollama", model_name="manual-model", voice_name="manual-voice"),
+        )
+        self.assertEqual((c.model_name, c.voice_name), ("manual-model", "manual-voice"))
 
     def test_gemini(self):
         os.environ["GOOGLE_API_KEY"] = "secret"
