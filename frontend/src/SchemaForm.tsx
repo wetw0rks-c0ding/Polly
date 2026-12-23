@@ -48,6 +48,9 @@ export function submitted(p: Provider, values: Options) {
 export function change(p: Provider, values: Options, key: string, value: Value) {
   if (values[key] === value) return values;
   const next = { ...values, [key]: value };
+  // The endpoint preset supplies its own default output format, so drop an
+  // earlier format when the endpoint changes. A later explicit choice wins.
+  if (key === "endpoint_id") delete next.output_format;
   const changed = new Set([key]);
   // Invalidate the entire dependency chain, independent of schema order.
   for (const parent of changed) {

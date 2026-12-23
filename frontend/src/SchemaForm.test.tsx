@@ -131,6 +131,24 @@ it("restores the numeric default after a reset while a dependency stays hidden",
   expect(options()).toEqual({ language: "fr", mode: "local", speaker: 0 });
 });
 
+it("lets a new endpoint reset the output format and a later explicit choice win", () => {
+  const fields = [
+    field("endpoint_id", { default: "official", enum: ["official", "ollama"] }),
+    field("output_format", { enum: ["mp3", "wav"], default: "mp3" }),
+  ];
+  render(
+    <TestForm p={{ ...provider, options_schema: { version: 1, fields } }} />,
+  );
+  expect(options()).toEqual({
+    endpoint_id: "official",
+    output_format: "mp3",
+  });
+  change("Endpoint", "ollama");
+  expect(options()).toEqual({ endpoint_id: "ollama" });
+  change("output_format", "wav");
+  expect(options()).toEqual({ endpoint_id: "ollama", output_format: "wav" });
+});
+
 it("keeps custom labels and descriptions in Chinese and excludes sensitive fields from preferences", async () => {
   const { I18nProvider } = await import("./i18n");
   const { remember, restore } = await import("./preferences");
