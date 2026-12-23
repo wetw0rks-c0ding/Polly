@@ -55,6 +55,8 @@ def profiles(extra):
         ):
             raise ValueError("Invalid or duplicate endpoint ID")
         override = {"url": item} if isinstance(item, str) else dict(item)
+        if key in ("ollama", "lmstudio") and "base_url" in override:
+            override.setdefault("url", override.pop("base_url"))
         result[key] = (
             {**result[key], **override}
             if key in ("ollama", "lmstudio")

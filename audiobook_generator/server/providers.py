@@ -389,7 +389,7 @@ class LimitedStream(httpx.SyncByteStream):
         self.stream.close()
 
 
-def _discovery_ids(config, identifier, path, keys):
+def _discovery_ids(config, identifier, path, keys, model=False):
     ep = endpoint(config, identifier)
     item = profile(config, identifier)
     headers = (
@@ -408,9 +408,10 @@ def _discovery_ids(config, identifier, path, keys):
     if not isinstance(items, list) or not 1 <= len(items) <= 512:
         raise ValueError
     ids = [v["id"] if isinstance(v, dict) else v for v in items]
+    pattern = r"[\w .:/-]{1,128}" if model else r"[\w .:-]{1,128}"
     if not all(
         isinstance(v, str)
-        and re.fullmatch(r"[\w .:-]{1,128}", v)
+        and re.fullmatch(pattern, v)
         and (not ep.discovery_key or ep.discovery_key not in v)
         for v in ids
     ):
@@ -447,7 +448,9 @@ def discover_models(config, identifier):
     if endpoint(config, identifier).official:
         return get_openai_supported_models(), "catalog"
     try:
-        return _discovery_ids(config, identifier, "/models", ("data", "models")), "live"
+        return _discovery_ids(
+            config, identifier, "/models", ("data", "models"), model=True
+        ), "live"
     except (httpx.HTTPError, OSError, TypeError, ValueError, KeyError, RecursionError):
         entry = PRESETS.get(profile(config, identifier).get("preset"))
         return (
@@ -558,7 +561,11 @@ def choices(config, name, source, params, cache=None):
     else:
         identifier = params.get("endpoint_id", "official")
         if source == "models":
+            from audiobook_generator.tts_providers.openai_tts_provider import PRESETS
+
             values, provenance = discover_models(config, identifier)
+            entry = PRESETS.get(profile(config, identifier).get("preset"))
+            default = entry.model if entry and entry.model else None
         else:
             values, provenance = (
                 cache.get(identifier) if cache else discover(config, identifier)

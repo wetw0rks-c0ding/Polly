@@ -259,6 +259,38 @@ class PolicyTests(unittest.TestCase):
             },
         )
 
+    def test_profiles_base_url_override_sets_url(self):
+        os.environ["ETA_OPENAI_ENDPOINTS"] = json.dumps(
+            {
+                "ollama": {
+                    "base_url": "http://192.168.1.20:11434/v1",
+                    "allow_private": True,
+                }
+            }
+        )
+        config = ServerConfig.from_env(output_root=self.temp)
+        self.assertEqual(
+            config.openai_endpoints["ollama"],
+            {
+                "url": "http://192.168.1.20:11434/v1",
+                "preset": "ollama",
+                "label": "Ollama Phonon (local)",
+                "allow_private": True,
+            },
+        )
+        os.environ["ETA_OPENAI_ENDPOINTS"] = json.dumps(
+            {
+                "ollama": {
+                    "url": "http://127.0.0.1:11434/v1",
+                    "base_url": "http://192.168.1.20:11434/v1",
+                }
+            }
+        )
+        config = ServerConfig.from_env(output_root=self.temp)
+        self.assertEqual(
+            config.openai_endpoints["ollama"]["url"], "http://127.0.0.1:11434/v1"
+        )
+
     def test_profiles_reject_unknown_preset_and_duplicate(self):
         for extra in (
             {"local": {"url": "http://localhost:8880/v1", "preset": "unknown"}},
@@ -367,6 +399,18 @@ class PolicyTests(unittest.TestCase):
         )
 
     @patch("audiobook_generator.server.providers.httpx.Client")
+    def test_model_discovery_allows_slashes_but_voice_discovery_does_not(self, client):
+        client.return_value = self.http_client(
+            {"data": [{"id": "hf.co/x/y"}, {"id": "phonon:latest"}]}
+        )
+        self.assertEqual(
+            discover_models(self.config, "ollama"),
+            (["hf.co/x/y", "phonon:latest"], "live"),
+        )
+        client.return_value = self.http_client({"voices": ["bad/voice"]})
+        self.assertEqual(discover(self.config, "ollama"), ([], "fallback"))
+
+    @patch("audiobook_generator.server.providers.httpx.Client")
     def test_model_discovery_falls_back_to_preset_default(self, client):
         client.side_effect = OSError("offline")
         self.assertEqual(discover_models(self.config, "ollama"), (["phonon"], "fallback"))
@@ -402,6 +446,20 @@ class PolicyTests(unittest.TestCase):
             (result["source"], result["warning_code"]),
             ("fallback", "discovery_failed"),
         )
+
+    @patch("audiobook_generator.server.providers.httpx.Client")
+    def test_choices_model_default_prefers_preset_model(self, client):
+        client.return_value = self.http_client(
+            {"data": [{"id": "gemma4:31b"}, {"id": "phonon:latest"}]}
+        )
+        result = choices(self.config, "openai", "models", {"endpoint_id": "ollama"})
+        self.assertEqual(
+            [item["value"] for item in result["items"]],
+            ["gemma4:31b", "phonon:latest"],
+        )
+        self.assertEqual(result["default"], "phonon")
+        result = choices(self.config, "openai", "models", {"endpoint_id": "lmstudio"})
+        self.assertEqual(result["default"], "gemma4:31b")
 
     def test_manual_model_and_voice_work_when_discovery_is_empty(self):
         c = self.build(
