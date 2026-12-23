@@ -154,6 +154,58 @@ class PolicyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ServerConfig(openai_endpoints={"local": value})
 
+    def test_profiles_include_local_presets(self):
+        from audiobook_generator.tts_providers.openai_tts_provider import PRESETS
+
+        self.assertIn("official", self.config.openai_endpoints)
+        for name in ("ollama", "lmstudio"):
+            with self.subTest(name=name):
+                preset = PRESETS[name]
+                self.assertEqual(
+                    (
+                        self.config.openai_endpoints[name]["url"],
+                        self.config.openai_endpoints[name]["preset"],
+                        self.config.openai_endpoints[name]["label"],
+                    ),
+                    (preset.url, name, preset.label),
+                )
+
+    def test_profiles_allow_known_local_preset_overrides(self):
+        os.environ["ETA_OPENAI_ENDPOINTS"] = json.dumps(
+            {
+                "ollama": {
+                    "url": "http://192.168.1.2:11434/v1",
+                    "preset": "ollama",
+                    "label": "LAN Ollama",
+                    "allow_private": True,
+                }
+            }
+        )
+        config = ServerConfig.from_env(output_root=self.temp)
+        self.assertEqual(
+            config.openai_endpoints["ollama"],
+            {
+                "url": "http://192.168.1.2:11434/v1",
+                "preset": "ollama",
+                "label": "LAN Ollama",
+                "allow_private": True,
+            },
+        )
+        self.assertIn("lmstudio", config.openai_endpoints)
+
+    def test_profiles_reject_unknown_preset_and_duplicate(self):
+        for extra in (
+            {"local": {"url": "http://localhost:8880/v1", "preset": "unknown"}},
+            {"ollama": {"url": "http://localhost:11434/v1", "preset": "unknown"}},
+            {"official": {"url": "https://api.openai.com/v1"}},
+            [
+                {"id": "ollama", "url": "http://localhost:11434/v1"},
+                {"id": "ollama", "url": "http://localhost:1234/v1"},
+            ],
+        ):
+            with self.subTest(extra=extra), self.assertRaises(ValueError):
+                ServerConfig(openai_endpoints=extra, output_root=self.temp)
+
     def test_local_billing_requires_a_local_preset_host(self):
         from audiobook_generator.config.general_config import GeneralConfig
         from audiobook_generator.tts_providers.openai_tts_provider import (

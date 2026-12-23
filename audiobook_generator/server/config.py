@@ -34,9 +34,14 @@ def optional_bool(value):
 
 
 def profiles(extra):
+    from audiobook_generator.tts_providers.openai_tts_provider import PRESETS
+
     result = {
         "official": {"url": "https://api.openai.com/v1", "key_env": "OPENAI_API_KEY"}
     }
+    for name in ("ollama", "lmstudio"):
+        preset = PRESETS[name]
+        result[name] = {"url": preset.url, "preset": name, "label": preset.label}
     if url := os.getenv("OPENAI_BASE_URL"):
         result["env-default"] = {"url": url, "key_env": "OPENAI_COMPATIBLE_API_KEY"}
     if isinstance(extra, list):
@@ -45,7 +50,9 @@ def profiles(extra):
             raise ValueError("Duplicate endpoint ID")
         extra = mapped
     for key, item in extra.items():
-        if key in result or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", key):
+        if key not in ("ollama", "lmstudio") and (
+            key in result or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", key)
+        ):
             raise ValueError("Invalid or duplicate endpoint ID")
         result[key] = {"url": item} if isinstance(item, str) else dict(item)
     for key, item in result.items():
@@ -69,7 +76,8 @@ def profiles(extra):
                 "allow_private",
                 "label",
             }
-            or item.get("preset") not in (None, "kokoro", "localai", "chatterbox")
+            or item.get("preset") is not None
+            and item.get("preset") not in PRESETS
         ):
             raise ValueError("Invalid OpenAI endpoint policy")
         item["url"] = str(url).rstrip("/")
