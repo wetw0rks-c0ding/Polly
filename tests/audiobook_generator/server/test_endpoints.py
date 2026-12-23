@@ -2,7 +2,10 @@
 
 import json
 import os
+import socket
 import stat
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest.mock import patch
 
 from audiobook_generator.server.config import ServerConfig
@@ -13,6 +16,37 @@ from .helpers import Base
 
 URL = "/api/settings/endpoints"
 CANARY = "sk-endpoint-CANARY"
+
+
+class ProbeHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.server.requests.append((self.path, dict(self.headers)))
+        if self.path == "/v1/models":
+            self.reply(200, {"data": [{"id": "probe-model"}, {"id": "probe/model"}]})
+        elif self.path == "/v1/audio/voices" and not self.server.missing_voices:
+            self.reply(200, {"voices": ["probe_voice", "other-voice"]})
+        else:
+            self.reply(404, {"error": "not found"})
+
+    def reply(self, status, body):
+        data = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+class ProbeServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, missing_voices=False):
+        super().__init__(("127.0.0.1", 0), ProbeHandler)
+        self.missing_voices = missing_voices
+        self.requests = []
 
 
 class EndpointTests(Base):
@@ -187,3 +221,73 @@ class EndpointTests(Base):
             overridden.openai_endpoints["custom"]["url"], "http://127.0.0.1:9999/v1"
         )
         self.assertNotIn("custom", overridden.stored_endpoints)
+
+    def probe_server(self, missing_voices=False):
+        server = ProbeServer(missing_voices)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server
+
+    def probe(self, url, **body):
+        return self.check(
+            self.client.post(URL + "/test", json={"url": url, **body})
+        )
+
+    def test_probe_reports_models_and_voices(self):
+        port = self.probe_server().server_address[1]
+        result = self.probe(f"http://127.0.0.1:{port}/v1/")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["models"], ["probe-model", "probe/model"])
+        self.assertEqual(result["voices"], ["probe_voice", "other-voice"])
+        self.assertIsNone(result["error"])
+
+    def test_probe_tolerates_missing_voices(self):
+        port = self.probe_server(missing_voices=True).server_address[1]
+        result = self.probe(f"http://127.0.0.1:{port}/v1")
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["models"], ["probe-model", "probe/model"])
+        self.assertEqual(result["voices"], [])
+        self.assertIsNone(result["error"])
+
+    def test_probe_rejects_metadata_address(self):
+        for url in (
+            "http://169.254.169.254/v1",
+            "http://[::ffff:169.254.169.254]/v1",
+        ):
+            with self.subTest(url=url):
+                result = self.probe(url, allow_private=True)
+                self.assertFalse(result["ok"])
+                self.assertEqual(result["error"], "forbidden_address")
+                self.assertEqual((result["models"], result["voices"]), ([], []))
+
+    def test_probe_connection_refused(self):
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        result = self.probe(f"http://127.0.0.1:{port}/v1")
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"], "connection_failed")
+        self.assertEqual((result["models"], result["voices"]), ([], []))
+
+    def test_probe_never_sends_the_official_key(self):
+        os.environ["OPENAI_API_KEY"] = CANARY
+        server = self.probe_server()
+        port = server.server_address[1]
+        self.assertTrue(self.probe(f"http://127.0.0.1:{port}/v1")["ok"])
+        self.assertTrue(server.requests)
+        for _, headers in server.requests:
+            self.assertNotIn("authorization", {k.lower() for k in headers})
+            self.assertNotIn(CANARY, json.dumps(headers))
+        server.requests.clear()
+        self.assertTrue(
+            self.probe(f"http://127.0.0.1:{port}/v1", key="sk-supplied")["ok"]
+        )
+        sent = {
+            value
+            for _, headers in server.requests
+            for name, value in headers.items()
+            if name.lower() == "authorization"
+        }
+        self.assertEqual(sent, {"Bearer sk-supplied"})
+        self.assertNotIn(CANARY, json.dumps(server.requests))

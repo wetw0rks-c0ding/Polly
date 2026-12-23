@@ -188,6 +188,13 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
         cache.clear("openai")
         return m.EndpointsResponse(endpoints=store.list())
 
+    @app.post("/api/settings/endpoints/test")
+    def test_endpoint(body: m.TestEndpointRequest) -> m.EndpointTestResponse:
+        store = endpoints.EndpointStore(config.data_dir, config)
+        return m.EndpointTestResponse(
+            **store.test(body.url, body.key, body.allow_private)
+        )
+
     @app.delete("/api/settings/endpoints/{endpoint_id}")
     def delete_endpoint(endpoint_id: str) -> m.EndpointsResponse:
         store = endpoints.EndpointStore(config.data_dir, config)

@@ -83,6 +83,19 @@ class SaveEndpointRequest(Model):
     allow_private: bool = False
 
 
+class TestEndpointRequest(Model):
+    url: str = Field(min_length=1, max_length=2048)
+    key: str | None = Field(None, max_length=4096, repr=False)
+    allow_private: bool = False
+
+
+class EndpointTestResponse(Model):
+    ok: bool
+    models: list[str]
+    voices: list[str]
+    error: str | None = None
+
+
 class ParseOptions(Model):
     title_mode: Literal["auto", "tag_text", "first_few"] = "auto"
     newline_mode: Literal["single", "double", "none"] = "double"

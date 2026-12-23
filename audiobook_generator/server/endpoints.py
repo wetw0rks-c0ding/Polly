@@ -244,6 +244,81 @@ class EndpointStore:
             managed.add(identifier)
             return self._info(identifier, profile, entry)
 
+    def test(self, url, key=None, allow_private=False):
+        """Probe one endpoint without persisting or logging anything."""
+        allow_private = allow_private is True
+        try:
+            normalized = str(validate_url(url, allow_private))
+        except Problem as exc:
+            return {
+                "ok": False,
+                "models": [],
+                "voices": [],
+                "error": "forbidden_address"
+                if exc.code == "forbidden_address"
+                else "invalid_endpoint",
+            }
+        secret = _normalize_key(key)
+        from .providers import fetch_ids
+
+        item = {"url": normalized, "allow_private": allow_private}
+        found = {}
+        for name, path, keys, model in (
+            ("models", "/models", ("data", "models"), True),
+            ("voices", "/audio/voices", ("voices",), False),
+        ):
+            try:
+                found[name] = (
+                    fetch_ids(
+                        item=item,
+                        url=normalized,
+                        key=secret,
+                        path=path,
+                        keys=keys,
+                        model=model,
+                    ),
+                    None,
+                )
+            except httpx.HTTPStatusError as exc:
+                code = exc.response.status_code
+                found[name] = (
+                    [],
+                    None
+                    if code == 404
+                    else "authentication_failed"
+                    if code in (401, 403)
+                    else "invalid_endpoint",
+                )
+            except httpx.TimeoutException:
+                found[name] = ([], "timeout")
+            except (httpx.HTTPError, OSError):
+                found[name] = ([], "connection_failed")
+            except (TypeError, ValueError, KeyError, RecursionError):
+                found[name] = ([], "invalid_endpoint")
+        ok = any(ids for ids, error in found.values() if error is None)
+        errors = {error for _, error in found.values() if error}
+        return {
+            "ok": ok,
+            "models": found["models"][0],
+            "voices": found["voices"][0],
+            "error": None
+            if ok
+            else next(
+                (
+                    code
+                    for code in (
+                        "forbidden_address",
+                        "authentication_failed",
+                        "timeout",
+                        "connection_failed",
+                        "invalid_endpoint",
+                    )
+                    if code in errors
+                ),
+                "invalid_endpoint",
+            ),
+        }
+
     def delete(self, identifier):
         if not isinstance(identifier, str) or not _ID.fullmatch(identifier):
             raise Problem(422, "invalid_endpoint", "id")

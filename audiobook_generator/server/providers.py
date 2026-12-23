@@ -389,21 +389,18 @@ class LimitedStream(httpx.SyncByteStream):
         self.stream.close()
 
 
-def _discovery_ids(config, identifier, path, keys, model=False):
-    ep = endpoint(config, identifier)
-    item = profile(config, identifier)
-    headers = (
-        {"Authorization": "Bearer " + ep.discovery_key} if ep.discovery_key else {}
-    )
+def fetch_ids(*, item, url, key, path, keys, model=False):
+    """Fetch one discovery list through the pinned transport and validate it."""
+    headers = {"Authorization": "Bearer " + key} if key else {}
     with httpx.Client(
         transport=ProfileTransport(item),
         trust_env=False,
         follow_redirects=False,
         timeout=5,
     ) as client:
-        body = client.get(ep.url + path, headers=headers).raise_for_status().json()
+        body = client.get(url + path, headers=headers).raise_for_status().json()
     items = next(
-        (body[key] for key in keys if isinstance(body, dict) and key in body), None
+        (body[k] for k in keys if isinstance(body, dict) and k in body), None
     )
     if not isinstance(items, list) or not 1 <= len(items) <= 512:
         raise ValueError
@@ -412,11 +409,23 @@ def _discovery_ids(config, identifier, path, keys, model=False):
     if not all(
         isinstance(v, str)
         and re.fullmatch(pattern, v)
-        and (not ep.discovery_key or ep.discovery_key not in v)
+        and (not key or key not in v)
         for v in ids
     ):
         raise ValueError
     return ids
+
+
+def _discovery_ids(config, identifier, path, keys, model=False):
+    ep = endpoint(config, identifier)
+    return fetch_ids(
+        item=profile(config, identifier),
+        url=ep.url,
+        key=ep.discovery_key,
+        path=path,
+        keys=keys,
+        model=model,
+    )
 
 
 def discover(config, identifier):
