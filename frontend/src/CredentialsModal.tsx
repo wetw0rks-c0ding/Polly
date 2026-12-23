@@ -1,15 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Copy, KeyRound, LockKeyhole, X } from "lucide-react";
+import { Copy, KeyRound, LoaderCircle, LockKeyhole, X } from "lucide-react";
 import { version as webVersion } from "../package.json";
 import { api, message } from "./api/client";
 import type {
   CredentialProviderId,
   CredentialsStatusResponse,
+  EndpointInfo,
+  EndpointsResponse,
   Provider,
   ProviderCredentialStatus,
 } from "./api/types";
 import { useI18n } from "./i18n";
-import { useRequest } from "./shared";
+import { Check, useRequest } from "./shared";
 
 export type SetupProvider = CredentialProviderId | "piper";
 
@@ -187,6 +189,323 @@ function Policy({ status }: { status: CredentialsStatusResponse }) {
             )
           : error("ui_credentials_disabled")}
     </p>
+  );
+}
+
+function loopbackUrl(raw: string) {
+  try {
+    const host = new URL(raw).hostname.replace(/^\[|\]$/g, "").toLowerCase();
+    return (
+      host === "localhost" ||
+      host === "::1" ||
+      host.startsWith("127.") ||
+      host.endsWith(".localhost")
+    );
+  } catch {
+    return true;
+  }
+}
+
+function endpointSlug(raw: string) {
+  try {
+    return new URL(raw)
+      .hostname.replace(/^\[|\]$/g, "")
+      .replace(/[^A-Za-z0-9_-]+/g, "_")
+      .replace(/^[_-]+|[_-]+$/g, "")
+      .slice(0, 64);
+  } catch {
+    return "";
+  }
+}
+
+type EndpointStatus =
+  | { kind: "idle" }
+  | { kind: "testing" }
+  | { kind: "saved" }
+  | { kind: "ok"; voices: number; models: number }
+  | { kind: "error"; code: string };
+
+function EndpointStatusLine({ status }: { status: EndpointStatus }) {
+  const { t, error } = useI18n();
+  if (status.kind === "idle")
+    return (
+      <span className="badge" role="status">
+        {t("Not tested", "未测试")}
+      </span>
+    );
+  if (status.kind === "testing")
+    return (
+      <span className="badge partial row" role="status">
+        <LoaderCircle size={12} className="animate-spin" aria-hidden="true" />
+        {t("Testing…", "测试中…")}
+      </span>
+    );
+  if (status.kind === "saved")
+    return (
+      <span className="badge succeeded" role="status">
+        {t("Saved", "已保存")}
+      </span>
+    );
+  if (status.kind === "ok")
+    return (
+      <span className="badge succeeded" role="status">
+        ✓ {t("Reachable", "可连接")} · {status.voices} {t("voices", "个声音")}{" "}
+        · {status.models} {t("models", "个模型")}
+      </span>
+    );
+  return (
+    <span className="badge failed" role="status">
+      ✗ {error(status.code)}
+    </span>
+  );
+}
+
+function EndpointRow({
+  endpoint,
+  onChanged,
+}: {
+  endpoint?: EndpointInfo;
+  onChanged: (next: EndpointsResponse) => void;
+}) {
+  const { t } = useI18n();
+  const custom = endpoint === undefined;
+  const [id, setId] = useState(endpoint?.id ?? "");
+  const [editedId, setEditedId] = useState(false);
+  const [url, setUrl] = useState(endpoint?.url ?? "");
+  const [key, setKey] = useState("");
+  const [allowPrivate, setAllowPrivate] = useState(
+    endpoint?.allow_private ?? false,
+  );
+  const [status, setStatus] = useState<EndpointStatus>({ kind: "idle" });
+  const [busy, setBusy] = useState(false);
+  const readOnly = endpoint?.source === "env";
+  const name = custom
+    ? t("Custom OpenAI-compatible server", "自定义 OpenAI 兼容服务")
+    : endpoint.label;
+  const target = id.trim() || endpointSlug(url) || "custom";
+
+  function updateUrl(value: string) {
+    setUrl(value);
+    if (custom && !editedId) setId(endpointSlug(value));
+  }
+
+  async function save() {
+    if (busy || readOnly) return;
+    setBusy(true);
+    try {
+      const next = await api.saveEndpoint({
+        id: target,
+        url,
+        key,
+        allow_private: allowPrivate,
+      });
+      if (custom) {
+        setId("");
+        setEditedId(false);
+        setUrl("");
+        setAllowPrivate(false);
+      } else {
+        const saved = next.endpoints.find((item) => item.id === target);
+        if (saved) {
+          setUrl(saved.url);
+          setAllowPrivate(saved.allow_private);
+        }
+      }
+      setKey("");
+      setStatus({ kind: "saved" });
+      onChanged(next);
+    } catch (e) {
+      setStatus({ kind: "error", code: message(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function test() {
+    if (busy) return;
+    setBusy(true);
+    setStatus({ kind: "testing" });
+    try {
+      const result = await api.testEndpoint({
+        url,
+        key,
+        allow_private: allowPrivate,
+      });
+      setStatus(
+        result.ok
+          ? {
+              kind: "ok",
+              voices: result.voices.length,
+              models: result.models.length,
+            }
+          : { kind: "error", code: result.error ?? "invalid_endpoint" },
+      );
+    } catch (e) {
+      setStatus({ kind: "error", code: message(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clear() {
+    if (busy || !endpoint || endpoint.source !== "stored") return;
+    setBusy(true);
+    try {
+      onChanged(await api.deleteEndpoint(endpoint.id));
+    } catch (e) {
+      setStatus({ kind: "error", code: message(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel stack" aria-label={name}>
+      <div className="row justify-between">
+        <strong className="row">
+          {readOnly && <LockKeyhole size={13} aria-hidden="true" />}
+          {name}
+        </strong>
+        <span
+          className={"badge " + (endpoint?.local ? "succeeded" : "")}
+        >
+          {endpoint?.local ? t("local", "本地") : t("custom", "自定义")}
+        </span>
+      </div>
+      {readOnly && (
+        <p className="notice">
+          {t(
+            "Managed by the server environment. Change it on the server.",
+            "此端点由服务器环境变量管理，请在服务器上修改。",
+          )}
+        </p>
+      )}
+      <form
+        className="stack"
+        autoComplete="off"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <div className="fields">
+          {custom && (
+            <label>
+              {t("ID", "标识")}
+              <input
+                type="text"
+                value={id}
+                maxLength={64}
+                spellCheck={false}
+                placeholder="custom"
+                onChange={(event) => {
+                  setEditedId(true);
+                  setId(event.target.value);
+                }}
+              />
+            </label>
+          )}
+          <label className="wide">
+            URL
+            <input
+              type="url"
+              value={url}
+              maxLength={2048}
+              spellCheck={false}
+              disabled={readOnly}
+              placeholder="http://localhost:8880/v1"
+              onChange={(event) => updateUrl(event.target.value)}
+            />
+          </label>
+          {!loopbackUrl(url) && (
+            <div className="wide">
+              <Check
+                label={t(
+                  "Allow private network addresses (required for LAN hosts)",
+                  "允许私有网络地址（局域网主机需要）",
+                )}
+                value={allowPrivate}
+                onChange={setAllowPrivate}
+                disabled={readOnly}
+              />
+            </div>
+          )}
+          <label className="wide">
+            {t("API key", "API 密钥")}
+            <input
+              type="password"
+              value={key}
+              autoComplete="off"
+              spellCheck={false}
+              maxLength={4096}
+              disabled={readOnly}
+              placeholder={
+                endpoint?.has_key
+                  ? t("•••••••• (configured)", "••••••••（已配置）")
+                  : custom
+                    ? t("Enter API key (optional)", "输入 API 密钥（可选）")
+                    : t("Enter API key", "输入 API 密钥")
+              }
+              onChange={(event) => setKey(event.target.value)}
+            />
+          </label>
+        </div>
+        <div className="row">
+          <button className="primary" disabled={busy || readOnly}>
+            {t("Save", "保存")}
+          </button>
+          <button
+            type="button"
+            className="quiet"
+            disabled={busy}
+            onClick={() => void test()}
+          >
+            {t("Test connection", "测试连接")}
+          </button>
+          {endpoint?.source === "stored" && (
+            <button
+              type="button"
+              className="quiet"
+              disabled={busy}
+              onClick={() => void clear()}
+            >
+              {t("Clear saved endpoint", "清除已保存的端点")}
+            </button>
+          )}
+          <EndpointStatusLine status={status} />
+        </div>
+      </form>
+    </section>
+  );
+}
+
+function LocalServers({ onUpdated }: { onUpdated: () => void }) {
+  const { t } = useI18n();
+  const request = useRequest("endpoints", api.endpoints);
+  const [updated, setUpdated] = useState<EndpointsResponse>();
+  const data = updated ?? request.data;
+  const list = data?.endpoints ?? [];
+  function changed(next: EndpointsResponse) {
+    setUpdated(next);
+    onUpdated();
+  }
+  return (
+    <>
+      {request.error ? (
+        <p role="alert">
+          {request.error}{" "}
+          <button type="button" onClick={request.reload}>
+            {t("Retry", "重试")}
+          </button>
+        </p>
+      ) : !data ? (
+        <p role="status">{t("Loading…", "加载中…")}</p>
+      ) : null}
+      {list.map((endpoint) => (
+        <EndpointRow key={endpoint.id} endpoint={endpoint} onChanged={changed} />
+      ))}
+      <EndpointRow onChanged={changed} />
+    </>
   );
 }
 
@@ -456,23 +775,7 @@ export function CredentialsModal({
             );
           })}
         <h2>{t("Self-hosted and local services", "自托管与本地服务")}</h2>
-        <section className="panel stack">
-          <strong>
-            {t("OpenAI-compatible servers", "OpenAI 兼容服务")} · Kokoro /
-            LocalAI / Chatterbox
-          </strong>
-          <p>
-            {t(
-              "To prevent server-side request forgery (SSRF), set URLs in the server environment. Use ETA_OPENAI_ENDPOINTS for multiple servers.",
-              "为防止服务器端请求伪造（SSRF），请通过服务器环境变量设置地址。使用 ETA_OPENAI_ENDPOINTS 可配置多个服务。",
-            )}
-          </p>
-          <Snippet
-            text={
-              'export OPENAI_BASE_URL="http://localhost:8880/v1"\nexport OPENAI_COMPATIBLE_API_KEY="YOUR_SERVER_KEY"'
-            }
-          />
-        </section>
+        <LocalServers onUpdated={onUpdated} />
         <section
           className="panel stack"
           tabIndex={-1}

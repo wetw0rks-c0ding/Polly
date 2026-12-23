@@ -278,3 +278,37 @@ export interface UpdateCredentialsRequest {
   provider: CredentialProviderId;
   values: Record<string, string>;
 }
+
+export interface EndpointInfo {
+  id: string;
+  url: string;
+  label: string;
+  local: boolean;
+  has_key: boolean;
+  allow_private: boolean;
+  source: "env" | "stored";
+}
+
+export interface EndpointsResponse {
+  endpoints: EndpointInfo[];
+}
+
+export interface SaveEndpointRequest {
+  id: string;
+  url: string;
+  key?: string;
+  allow_private?: boolean;
+}
+
+export interface TestEndpointRequest {
+  url: string;
+  key?: string;
+  allow_private?: boolean;
+}
+
+export interface EndpointTestResponse {
+  ok: boolean;
+  models: string[];
+  voices: string[];
+  error: string | null;
+}

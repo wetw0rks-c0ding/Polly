@@ -297,6 +297,26 @@ problem(
   "请检查转换设置后重试。",
 );
 problem(
+  "forbidden_address",
+  "This address is blocked for security. Use a loopback address, or a private LAN address with the private-network option.",
+  "出于安全考虑，此地址已被阻止。请使用回环地址，或勾选私有网络选项后使用局域网地址。",
+);
+problem(
+  "connection_failed timeout",
+  "Could not connect. Check the URL and that the speech server is running.",
+  "无法连接。请检查地址并确认语音服务正在运行。",
+);
+problem(
+  "authentication_failed",
+  "The server rejected the API key.",
+  "服务器拒绝了 API 密钥。",
+);
+problem(
+  "invalid_url",
+  "Enter a valid http(s) URL without credentials, query or fragment.",
+  "请输入有效的 http(s) 地址，且不含凭据、查询参数或片段。",
+);
+problem(
   "raw_m4b",
   "Select an M4B-compatible audio format.",
   "请选择兼容 M4B 的音频格式。",

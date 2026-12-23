@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { api } from "./api/client";
@@ -224,8 +230,11 @@ it.each([
       "OPENAI_API_KEY",
     ])
       expect(modal.getByLabelText(key)).toBeDisabled();
-    for (const button of modal.getAllByText("保存"))
-      expect(button).toBeDisabled();
+    for (const name of ["Azure", "Gemini", "OpenAI"])
+      for (const button of within(
+        modal.getByRole("region", { name }),
+      ).getAllByText("保存"))
+        expect(button).toBeDisabled();
   },
 );
 
@@ -250,6 +259,200 @@ it("copies Piper setup examples and reports clipboard failures", async () => {
   expect(writeText).toHaveBeenCalledWith(
     expect.stringContaining("PIPER_MODEL_DIR"),
   );
+});
+
+type LocalEndpoint = {
+  id: string;
+  url: string;
+  label: string;
+  local: boolean;
+  has_key: boolean;
+  allow_private: boolean;
+  source: "env" | "stored";
+};
+
+const ollamaEndpoint: LocalEndpoint = {
+  id: "ollama",
+  url: "http://localhost:11434/v1",
+  label: "Ollama",
+  local: true,
+  has_key: false,
+  allow_private: false,
+  source: "env",
+};
+const lanEndpoint: LocalEndpoint = {
+  id: "lan-box",
+  url: "http://192.168.1.20:8880/v1",
+  label: "LAN Box",
+  local: true,
+  has_key: true,
+  allow_private: true,
+  source: "stored",
+};
+
+function stubEndpoints(initial: LocalEndpoint[]) {
+  let current = [...initial];
+  const requests = vi.fn(
+    async (url: string, init: RequestInit = {}): Promise<Response> => {
+      const method = init.method ?? "GET";
+      if (url === "/api/auth/status") return json(auth);
+      if (url === "/api/settings/credentials") return json(credentials());
+      if (url === "/api/settings/endpoints" && method === "GET")
+        return json({ endpoints: current });
+      if (url === "/api/settings/endpoints" && method === "PUT") {
+        const body = JSON.parse(String(init.body));
+        const saved: LocalEndpoint = {
+          id: body.id,
+          url: body.url,
+          label: body.id,
+          local: true,
+          has_key: Boolean(body.key),
+          allow_private: Boolean(body.allow_private),
+          source: "stored",
+        };
+        current = current.some((item) => item.id === body.id)
+          ? current.map((item) => (item.id === body.id ? { ...item, ...saved } : item))
+          : [...current, saved];
+        return json({ endpoints: current });
+      }
+      if (url.startsWith("/api/settings/endpoints/") && method === "DELETE") {
+        const id = url.split("/").at(-1);
+        current = current.filter((item) => item.id !== id);
+        return json({ endpoints: current });
+      }
+      throw Error(url + " " + method);
+    },
+  );
+  vi.stubGlobal("fetch", requests);
+  return requests;
+}
+
+async function openSettings() {
+  render(<App />);
+  await click("Settings");
+}
+
+it("renders local endpoint rows with password keys, lock hints and private-network checkboxes", async () => {
+  stubEndpoints([ollamaEndpoint, lanEndpoint]);
+  await openSettings();
+  const ollama = within(await screen.findByRole("region", { name: "Ollama" }));
+  expect(ollama.getByLabelText("URL")).toHaveValue(
+    "http://localhost:11434/v1",
+  );
+  expect(ollama.getByLabelText("URL")).toBeDisabled();
+  const ollamaKey = ollama.getByLabelText(/API key/);
+  expect(ollamaKey).toHaveAttribute("type", "password");
+  expect(ollamaKey).toBeDisabled();
+  expect(ollama.getByRole("button", { name: "Save" })).toBeDisabled();
+  expect(ollama.queryByRole("checkbox")).toBeNull();
+  const lan = within(screen.getByRole("region", { name: "LAN Box" }));
+  expect(lan.getByLabelText("URL")).toHaveValue(
+    "http://192.168.1.20:8880/v1",
+  );
+  expect(lan.getByLabelText(/API key/)).toHaveAttribute("type", "password");
+  expect(
+    lan.getByRole("checkbox", { name: /Allow private network/ }),
+  ).toBeChecked();
+  expect(
+    lan.getByRole("button", { name: "Clear saved endpoint" }),
+  ).toBeInTheDocument();
+  expect(
+    ollama.queryByRole("button", { name: "Clear saved endpoint" }),
+  ).toBeNull();
+});
+
+it("shows the private-network checkbox for non-loopback custom URLs and slugs the id", async () => {
+  stubEndpoints([]);
+  await openSettings();
+  const custom = within(
+    await screen.findByRole("region", {
+      name: "Custom OpenAI-compatible server",
+    }),
+  );
+  expect(custom.queryByRole("checkbox")).toBeNull();
+  fireEvent.change(custom.getByLabelText("URL"), {
+    target: { value: "http://192.168.1.20:8004/v1" },
+  });
+  expect(
+    custom.getByRole("checkbox", { name: /Allow private network/ }),
+  ).toBeInTheDocument();
+  expect(custom.getByLabelText("ID")).toHaveValue("192_168_1_20");
+});
+
+it("saves an endpoint with id, url, key and allow_private and clears the key", async () => {
+  const requests = stubEndpoints([lanEndpoint]);
+  await openSettings();
+  const lan = within(await screen.findByRole("region", { name: "LAN Box" }));
+  const key = lan.getByLabelText(/API key/);
+  expect(key).toHaveAttribute("type", "password");
+  fireEvent.change(key, { target: { value: "secret-key" } });
+  fireEvent.click(lan.getByRole("button", { name: "Save" }));
+  await screen.findByText("Saved");
+  expect(key).toHaveValue("");
+  const put = requests.mock.calls.find(([, init]) => init?.method === "PUT")!;
+  expect(put[0]).toBe("/api/settings/endpoints");
+  expect(new Headers(put[1]?.headers).get("X-ETA-CSRF")).toBe("bootstrap");
+  expect(JSON.parse(String(put[1]?.body))).toEqual({
+    id: "lan-box",
+    url: "http://192.168.1.20:8880/v1",
+    key: "secret-key",
+    allow_private: true,
+  });
+});
+
+it("tests the connection, showing Testing then reachable voices and models", async () => {
+  stubEndpoints([lanEndpoint]);
+  type Probe = {
+    ok: boolean;
+    models: string[];
+    voices: string[];
+    error: string | null;
+  };
+  let resolve!: (value: Probe) => void;
+  const pending = new Promise<Probe>((done) => {
+    resolve = done;
+  });
+  vi.spyOn(api, "testEndpoint").mockReturnValue(pending);
+  await openSettings();
+  const lan = within(await screen.findByRole("region", { name: "LAN Box" }));
+  fireEvent.click(lan.getByRole("button", { name: "Test connection" }));
+  expect(await lan.findByText("Testing…")).toBeInTheDocument();
+  resolve({ ok: true, models: ["m1", "m2", "m3"], voices: ["v1", "v2"], error: null });
+  expect(
+    await lan.findByText(/Reachable · 2 voices · 3 models/),
+  ).toBeInTheDocument();
+  expect(api.testEndpoint).toHaveBeenCalledWith({
+    url: "http://192.168.1.20:8880/v1",
+    key: "",
+    allow_private: true,
+  });
+});
+
+it("shows a mapped error when the connection test fails", async () => {
+  stubEndpoints([lanEndpoint]);
+  vi.spyOn(api, "testEndpoint").mockResolvedValue({
+    ok: false,
+    models: [],
+    voices: [],
+    error: "connection_failed",
+  });
+  await openSettings();
+  const lan = within(await screen.findByRole("region", { name: "LAN Box" }));
+  fireEvent.click(lan.getByRole("button", { name: "Test connection" }));
+  expect(await lan.findByText(/Could not connect/)).toBeInTheDocument();
+});
+
+it("clears a saved endpoint and refreshes the provider catalog", async () => {
+  const requests = stubEndpoints([lanEndpoint]);
+  await openSettings();
+  const lan = within(await screen.findByRole("region", { name: "LAN Box" }));
+  fireEvent.click(lan.getByRole("button", { name: "Clear saved endpoint" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("region", { name: "LAN Box" })).toBeNull(),
+  );
+  const del = requests.mock.calls.find(([, init]) => init?.method === "DELETE")!;
+  expect(del[0]).toBe("/api/settings/endpoints/lan-box");
+  await waitFor(() => expect(api.providers).toHaveBeenCalledTimes(2));
 });
 
 it("lets the user correct an invalid region without refreshing the catalog", async () => {

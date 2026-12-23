@@ -3,6 +3,10 @@ import type {
   CredentialProviderId,
   CredentialsStatusResponse,
   UpdateCredentialsRequest,
+  EndpointsResponse,
+  SaveEndpointRequest,
+  TestEndpointRequest,
+  EndpointTestResponse,
   Health,
   Problem,
   Provider,
@@ -156,6 +160,20 @@ export const api = {
       "/settings/credentials/" + provider,
       "DELETE",
     ),
+  endpoints: (signal?: AbortSignal) =>
+    request<EndpointsResponse>(
+      "/settings/endpoints",
+      "GET",
+      undefined,
+      undefined,
+      signal,
+    ),
+  saveEndpoint: (body: SaveEndpointRequest) =>
+    request<EndpointsResponse>("/settings/endpoints", "PUT", body),
+  deleteEndpoint: (id: string) =>
+    request<EndpointsResponse>("/settings/endpoints/" + enc(id), "DELETE"),
+  testEndpoint: (body: TestEndpointRequest) =>
+    request<EndpointTestResponse>("/settings/endpoints/test", "POST", body),
   providers: () =>
     request<{ providers: Provider[]; version: number }>("/providers"),
   choices: (
