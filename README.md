@@ -84,9 +84,9 @@ The CLI defaults to Edge. **Upgrading from 0.15?** Add `--tts azure` to scripts 
 | Azure for Microsoft Speech voices | `--tts azure` | `MS_TTS_KEY` and `MS_TTS_REGION` |
 | OpenAI for hosted speech | `--tts openai` | `OPENAI_API_KEY` |
 | Gemini for prompted delivery | `--tts gemini` | `GOOGLE_API_KEY` or `GEMINI_API_KEY` |
-| Kokoro, LocalAI or Chatterbox | `--tts openai` | A running compatible server and its preset |
+| Kokoro, LocalAI, Chatterbox, Ollama or LM Studio | `--tts openai` | A running compatible server and its preset |
 
-For the CLI, set credentials in your shell environment. In the WebUI, use **Settings** for Azure, Gemini or official OpenAI credentials. See the [provider guide](https://github.com/p0n1/epub_to_audiobook/blob/main/docs/providers.md) for compatible endpoint keys, offline setup, voices and speaking styles.
+For the CLI, set credentials in your shell environment. In the WebUI, use **Settings** for Azure, Gemini or official OpenAI credentials. Local OpenAI-compatible presets on loopback or a private LAN server need no cloud key. See the [provider guide](https://github.com/p0n1/epub_to_audiobook/blob/main/docs/providers.md) for compatible endpoint keys, offline setup, voices and speaking styles.
 
 Listen to examples from [Azure](https://audio.com/paudi/audio/0008-chapter-vii-agricultural-experience), [OpenAI](https://audio.com/paudi/audio/openai-0008-chapter-vii-agricultural-experience-i-had-now-been-in), [Piper](https://rhasspy.github.io/piper-samples/) and [Kokoro](https://huggingface.co/spaces/hexgrad/Kokoro-TTS).
 

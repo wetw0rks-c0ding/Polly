@@ -1,17 +1,23 @@
+import contextlib
+import json
 import os
+import shutil
+import tempfile
 import unittest
-from threading import Event
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Event, Thread
 from unittest.mock import Mock, patch
 
 import httpx
 from openai import APIStatusError, OpenAIError
 
 from audiobook_generator.config.general_config import GeneralConfig
+from audiobook_generator.core.audio_io import validate_playable_audio
 from audiobook_generator.core.audio_tags import AudioTags
 from audiobook_generator.tts_providers import openai_tts_provider as openai_tts
 from audiobook_generator.tts_providers.base_tts_provider import get_tts_provider
 from audiobook_generator.tts_providers.openai_tts_provider import OpenAITTSProvider
-from tests.test_utils import get_openai_config
+from tests.test_utils import get_openai_config, wav_tone
 
 
 @patch.dict(os.environ, {"OPENAI_API_KEY": "official", "PATH": os.environ["PATH"]}, clear=True)
@@ -452,6 +458,77 @@ class TestOpenAiTtsProvider(unittest.TestCase):
                     self.assertEqual(
                         openai_tts.list_openai_compatible_voices(config), []
                     )
+
+    def test_loopback_openai_compatible_tts_uses_no_cloud_key(self):
+        canary = "sk-openai-canary-never-send"
+        requests = []
+
+        class Handler(BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *args):
+                pass
+
+            def _record(self, method):
+                length = int(self.headers.get("Content-Length") or 0)
+                payload = json.loads(self.rfile.read(length)) if length else None
+                requests.append((method, self.path, self.headers.get("Authorization"), payload))
+
+            def do_GET(self):
+                self._record("GET")
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def do_POST(self):
+                self._record("POST")
+                audio = wav_tone(800, 440).getvalue()
+                self.send_response(200)
+                self.send_header("Content-Type", "audio/wav")
+                self.send_header("Content-Length", str(len(audio)))
+                self.end_headers()
+                self.wfile.write(audio)
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        with (
+            patch.dict(os.environ, {"OPENAI_API_KEY": canary, "PATH": os.environ["PATH"]}, clear=True),
+            tempfile.TemporaryDirectory() as directory,
+        ):
+            config = GeneralConfig(None)
+            config.openai_preset = "ollama"
+            config.openai_base_url = f"http://127.0.0.1:{server.server_address[1]}/v1"
+            config.voice_name = "Zoey"
+            provider = OpenAITTSProvider(config)
+            self.addCleanup(provider.close)
+            self.assertEqual(provider.endpoint.key, "not-needed")
+            output = os.path.join(directory, "chapter.wav")
+            with contextlib.ExitStack() as stack:
+                if not shutil.which("ffmpeg"):
+                    stack.enter_context(patch.object(openai_tts, "merge_audio_segments"))
+                provider.text_to_speech(
+                    "Hello from a local server.", output, AudioTags("Chapter", "Author", "Book", 1)
+                )
+            with self.assertLogs(openai_tts.logger, "WARNING") as logs:
+                self.assertEqual(openai_tts.list_openai_compatible_voices(config), [])
+            self.assertIn("Voice discovery failed", logs.output[0])
+            if shutil.which("ffmpeg"):
+                validate_playable_audio(output)
+
+        self.assertFalse([item for item in requests if canary in (item[2] or "")])
+        posts = [item for item in requests if item[0] == "POST"]
+        self.assertEqual(len(posts), 1)
+        _, path, authorization, payload = posts[0]
+        self.assertEqual(path, "/v1/audio/speech")
+        self.assertEqual(authorization, "Bearer not-needed")
+        self.assertEqual(payload["model"], "phonon")
+        self.assertEqual(payload["voice"], "Zoey")
+        self.assertEqual(payload["response_format"], "wav")
+        self.assertEqual([item[1] for item in requests if item[0] == "GET"], ["/v1/audio/voices"])
 
 
 if __name__ == '__main__':

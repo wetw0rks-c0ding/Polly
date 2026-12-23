@@ -42,10 +42,13 @@ Use `--tts openai` for each deployment. The API root comes from `--openai_base_u
 | `kokoro` | `http://localhost:8880/v1` | `tts-1` and `af_bella` |
 | `localai` | `http://localhost:8080/v1` | Supply both deployment names |
 | `chatterbox` | `http://localhost:8004/v1` | Supply both deployment names |
+| `ollama` | `http://localhost:11434/v1` | `phonon` and a voice such as `Zoey` |
+| `lmstudio` | `http://localhost:1234/v1` | Supply the speech frontend's model and voice |
 
 ```sh
 epub-to-audiobook --tts openai --openai_preset kokoro --list_voices
 epub-to-audiobook book.epub output --tts openai --openai_preset localai --model_name my-model --voice_name my-voice
+epub-to-audiobook book.epub output --tts openai --openai_preset ollama --voice_name Zoey
 epub-to-audiobook book.epub output --tts openai --openai_base_url https://speech.example.org/api/v1 --model_name my-model --voice_name my-voice
 ```
 
@@ -56,6 +59,26 @@ Set `OPENAI_COMPATIBLE_API_KEY` to a key intended for the selected compatible se
 **Migration warning** — Existing setups with only `OPENAI_BASE_URL` and `OPENAI_API_KEY` still send that key to the configured server for synthesis. Move the server key to `OPENAI_COMPATIBLE_API_KEY` before using a real OpenAI key in the same environment. Any CLI URL override, a compatible preset, and voice discovery never inherit the official key. Omit the override and preset to use `OPENAI_API_KEY` with the official API.
 
 A compatible preset counts as free only on loopback, `localhost` or its matching service name. Other private IPs have unknown cost even with `allow_private` enabled. Other compatible endpoints and unpriced models show unknown cost. The CLI requests confirmation for estimated and unknown costs unless you use `--preview` or `--no_prompt`.
+
+### Local and homelab speech servers
+
+The same `--tts openai` path covers local and homelab speech servers such as Ollama, an LM Studio speech frontend, Kokoro-FastAPI, openedai-speech, LocalAI, Chatterbox and Orpheus. A loopback, `.local`, Docker service name or private LAN endpoint needs no cloud key, and `OPENAI_API_KEY` is never sent to it. Set `OPENAI_COMPATIBLE_API_KEY` only if the local server requires authentication. Polly is a narration client: it does not install or manage these servers or their models.
+
+**Ollama** ships the `phonon` speech family in version 0.40.11 and newer, currently only on Apple Silicon macOS; Windows and Linux support is announced but not shipped. Run `ollama pull phonon`, start Ollama, then choose a voice such as `Zoey`. The default English `phonon` model is Apache 2.0, while the 40M French, German, Spanish, Portuguese and multilingual models are CC BY-NC 4.0 and not licensed for commercial use; check the model source before publishing paid work. Ollama returns 24 kHz WAV, so the preset defaults to `--output_format wav`.
+
+**LM Studio** has no native documented `/v1/audio/speech` endpoint; its own server targets language and embedding models. Run a separate OpenAI-compatible speech frontend in front of a loaded model, such as the LMS_Speaks plugin, Orpheus-FastAPI or another runner, and point Polly at that frontend. The `lmstudio` preset points at LM Studio's server port 1234, while LMS_Speaks listens on 8880 by default, so override the URL for it:
+
+```sh
+epub-to-audiobook book.epub output --tts openai --openai_preset lmstudio --openai_base_url http://localhost:8880/v1 --model_name my-model --voice_name my-voice
+```
+
+For a LAN server, add a server profile with `allow_private: true`. This example moves the built-in `ollama` profile to another machine:
+
+```sh
+export ETA_OPENAI_ENDPOINTS='{"ollama":{"url":"http://192.168.1.20:11434/v1","preset":"ollama","label":"LAN Ollama","allow_private":true}}'
+```
+
+A private LAN endpoint is keyless but has unknown cost because Polly cannot see the server's rates; review the quote. A profile without `allow_private` still refuses a private address. Voice discovery is optional: if the server has no `/audio/voices` route, the CLI warns and you can still enter `--voice_name`, and for `ollama` and `lmstudio` it does not invent cloud voice names.
 
 ## Gemini TTS
 

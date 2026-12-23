@@ -99,6 +99,14 @@ export ETA_OPENAI_ENDPOINTS='{"local-voice":{"url":"http://kokoro:8880/v1","pres
 
 This example assumes a keyless service. Set `key_env` for an authenticated service and pass the named variable to the server. Keep the official `OPENAI_API_KEY` separate. The server permits loopback by default. `allow_private` permits private network access only. Pricing depends on the endpoint and preset. Review the quote even on a private network.
 
+The server also defines built-in `ollama` (`http://localhost:11434/v1`) and `lmstudio` (`http://localhost:1234/v1`) profiles from their presets, so Studio lists both endpoint choices without credentials. Override either ID to change its URL, label or `allow_private`:
+
+```sh
+export ETA_OPENAI_ENDPOINTS='{"ollama":{"url":"http://192.168.1.20:11434/v1","preset":"ollama","label":"LAN Ollama","allow_private":true},"lmstudio":{"url":"http://localhost:8880/v1","preset":"lmstudio","label":"LMS_Speaks"}}'
+```
+
+`official` cannot be overridden. A local profile without `key_env` never prompts for a key or injects `OPENAI_API_KEY` into worker environments. LM Studio itself has no speech endpoint, so the `lmstudio` profile expects a speech frontend such as LMS_Speaks. See [local and homelab servers](providers.md#local-and-homelab-speech-servers).
+
 ## Capacity
 
 | Environment variable | Default | Controls |

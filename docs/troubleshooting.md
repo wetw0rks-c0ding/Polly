@@ -29,6 +29,22 @@ Check the [provider settings](providers.md) in the process that runs the convers
 
 An unknown estimate means the converter lacks pricing information. Confirm the model, destination and rates before proceeding. If a request times out, the provider may already have charged for it.
 
+## A local speech server does not connect
+
+Local OpenAI-compatible servers fail in a few common ways. Check that the server is running and the port matches the preset: Ollama 11434, LM Studio 1234, LMS_Speaks and Kokoro 8880, LocalAI 8080 and Chatterbox 8004. Use `--openai_base_url` when the server listens elsewhere, and include any path prefix such as `/v1`.
+
+| Symptom | What to try |
+| --- | --- |
+| `connection_failed` or connection refused | Start the server and check the host and port. In a container, use the service name on the same network or `host.docker.internal`. |
+| 404 on `/v1/audio/speech` | Upgrade Ollama to 0.40.11 or newer; built-in Ollama speech currently works only on Apple Silicon macOS. LM Studio itself has no speech endpoint, so run a speech frontend such as LMS_Speaks or Orpheus-FastAPI. |
+| Voice list is empty after "Voice discovery failed" | The server has no `/audio/voices` route. This is a warning, not an error: enter `--voice_name` manually, for example `Zoey` for Ollama. |
+| `authentication_failed` or 401 | The server requires a key. Set `OPENAI_COMPATIBLE_API_KEY` for it instead of reusing `OPENAI_API_KEY`. |
+| `Forbidden address` or a LAN URL is refused | Add `allow_private: true` to the server profile. Loopback is allowed by default. |
+| `no_audio` or `invalid_audio` | Check that the model is loaded and that `--output_format` matches what the server returns. Ollama returns WAV; many other servers default to MP3. |
+| Model not found | Pull or load the model first (`ollama pull phonon`), then pass its name with `--model_name`. |
+
+Check versions with `ollama --version` and list installed models with `ollama list`. LM Studio's server log and the speech frontend's `/health` route show whether the frontend is listening. See [local and homelab servers](providers.md#local-and-homelab-speech-servers).
+
 ## Piper cannot find a voice
 
 Check that `--piper_path` points to the executable. Verify the model ID and the matching `.onnx` and `.onnx.json` files in `PIPER_MODEL_DIR`. For local execution, unset `PIPER_HOST`. For Wyoming, check reachability from the converter’s own host or container. See [Piper setup](providers.md#piper).
