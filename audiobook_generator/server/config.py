@@ -54,7 +54,12 @@ def profiles(extra):
             key in result or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", key)
         ):
             raise ValueError("Invalid or duplicate endpoint ID")
-        result[key] = {"url": item} if isinstance(item, str) else dict(item)
+        override = {"url": item} if isinstance(item, str) else dict(item)
+        result[key] = (
+            {**result[key], **override}
+            if key in ("ollama", "lmstudio")
+            else override
+        )
     for key, item in result.items():
         raw = item.get("url", item.get("base_url", ""))
         url = httpx.URL(raw)

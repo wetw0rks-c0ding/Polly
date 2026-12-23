@@ -237,6 +237,28 @@ class PolicyTests(unittest.TestCase):
         )
         self.assertIn("lmstudio", config.openai_endpoints)
 
+    def test_profiles_merge_builtin_local_overrides(self):
+        from audiobook_generator.tts_providers.openai_tts_provider import PRESETS
+
+        config = ServerConfig(
+            openai_endpoints={
+                "ollama": {
+                    "url": "http://192.168.1.2:11434/v1",
+                    "allow_private": True,
+                }
+            },
+            output_root=self.temp,
+        )
+        self.assertEqual(
+            config.openai_endpoints["ollama"],
+            {
+                "url": "http://192.168.1.2:11434/v1",
+                "preset": "ollama",
+                "label": PRESETS["ollama"].label,
+                "allow_private": True,
+            },
+        )
+
     def test_profiles_reject_unknown_preset_and_duplicate(self):
         for extra in (
             {"local": {"url": "http://localhost:8880/v1", "preset": "unknown"}},
