@@ -109,7 +109,11 @@ class ServerConfig:
     max_worker_count: int = env("MAX_WORKER_COUNT", 8, int)
     inspect_timeout_seconds: float = env("INSPECT_TIMEOUT", 60, float)
     allow_piper_docker: bool = env("ALLOW_PIPER_DOCKER", 0, enabled)
-    openai_endpoints: dict = env("OPENAI_ENDPOINTS", "{}", json.loads)
+    openai_endpoints: dict = field(
+        default_factory=lambda: json.loads(os.getenv("ETA_OPENAI_ENDPOINTS", "{}")),
+        repr=False,
+    )
+    stored_endpoints: set = field(default_factory=set, repr=False, compare=False)
     static_dir: Path = Path(__file__).resolve().parent / "static"
     provider_factory_path: str | None = None
     parser_factory_path: str | None = None
@@ -138,6 +142,9 @@ class ServerConfig:
         if is_link(data) or self.output_root.is_relative_to(data.resolve()):
             raise ValueError("Unsafe data directory")
         self.data_dir = data.resolve()
+        from .endpoints import EndpointStore
+
+        EndpointStore(self.data_dir, self).apply()
         self.static_dir = Path(self.static_dir).resolve()
         assets = (self.static_dir / "assets").resolve()
         if any(

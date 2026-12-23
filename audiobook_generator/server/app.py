@@ -6,6 +6,7 @@ import importlib.util
 import shutil
 import sqlite3
 import tempfile
+import threading
 from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 
@@ -16,7 +17,7 @@ from starlette.exceptions import HTTPException
 from starlette.responses import FileResponse, HTMLResponse, PlainTextResponse
 from starlette.staticfiles import StaticFiles
 
-from . import credentials, providers, streaming
+from . import credentials, endpoints, providers, streaming
 from . import models as m
 from .config import ServerConfig
 from .job_manager import JobManager, book
@@ -30,6 +31,7 @@ DEFAULT_RETRY = m.RetryJobRequest()
 BODY_FIELDS = (
     m.LoginRequest.model_fields.keys()
     | m.UpdateCredentialsRequest.model_fields.keys()
+    | m.SaveEndpointRequest.model_fields.keys()
     | m.CreateJobRequest.model_fields.keys()
     | m.RetryJobRequest.model_fields.keys()
 )
@@ -171,6 +173,28 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
         if provider_id == "openai":
             cache.clear("openai")
         return result
+
+    @app.get("/api/settings/endpoints")
+    def endpoint_list() -> m.EndpointsResponse:
+        store = endpoints.EndpointStore(config.data_dir, config)
+        return m.EndpointsResponse(endpoints=store.list())
+
+    @app.put("/api/settings/endpoints")
+    def save_endpoint(body: m.SaveEndpointRequest) -> m.EndpointsResponse:
+        store = endpoints.EndpointStore(config.data_dir, config)
+        store.save(body.id, body.url, body.key, body.allow_private)
+        # New profiles need a discovery lock before the shared cache can clear.
+        cache.locks.setdefault(body.id, threading.Lock())
+        cache.clear("openai")
+        return m.EndpointsResponse(endpoints=store.list())
+
+    @app.delete("/api/settings/endpoints/{endpoint_id}")
+    def delete_endpoint(endpoint_id: str) -> m.EndpointsResponse:
+        store = endpoints.EndpointStore(config.data_dir, config)
+        store.delete(endpoint_id)
+        cache.clear("openai")
+        cache.locks.pop(endpoint_id, None)
+        return m.EndpointsResponse(endpoints=store.list())
 
     @app.get("/api/providers")
     def catalog() -> m.ProviderCatalogResponse:

@@ -62,6 +62,27 @@ class UpdateCredentialsRequest(Model):
     values: dict[str, str] = Field(min_length=1, max_length=4, repr=False)
 
 
+class EndpointInfo(Model):
+    id: str
+    url: str
+    label: str
+    local: bool
+    has_key: bool
+    allow_private: bool
+    source: Literal["env", "stored"]
+
+
+class EndpointsResponse(Model):
+    endpoints: list[EndpointInfo]
+
+
+class SaveEndpointRequest(Model):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    url: str = Field(min_length=1, max_length=2048)
+    key: str | None = Field(None, max_length=4096, repr=False)
+    allow_private: bool = False
+
+
 class ParseOptions(Model):
     title_mode: Literal["auto", "tag_text", "first_few"] = "auto"
     newline_mode: Literal["single", "double", "none"] = "double"
