@@ -154,6 +154,48 @@ class PolicyTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 ServerConfig(openai_endpoints={"local": value})
 
+    def test_openai_ollama_profile_defaults_phonon_wav(self):
+        c = self.build("openai", dict(endpoint_id="ollama", voice_name="Zoey"))
+        self.assertEqual(
+            (c.model_name, c.voice_name, c.output_format, c._openai_endpoint.key),
+            ("phonon", "Zoey", "wav", "not-needed"),
+        )
+        c = self.build(
+            "openai",
+            dict(endpoint_id="ollama", voice_name="Zoey", output_format="mp3"),
+        )
+        self.assertEqual(c.output_format, "mp3")
+
+    def test_openai_lmstudio_profile_requires_model_and_voice(self):
+        for options in (
+            dict(endpoint_id="lmstudio"),
+            dict(endpoint_id="lmstudio", model_name="local-model"),
+            dict(endpoint_id="lmstudio", voice_name="local-voice"),
+        ):
+            with self.subTest(options=options), self.assertRaises(Problem) as caught:
+                self.build("openai", options)
+            self.assertEqual(caught.exception.code, "invalid_model_options")
+        c = self.build(
+            "openai",
+            dict(
+                endpoint_id="lmstudio",
+                model_name="local-model",
+                voice_name="local-voice",
+            ),
+        )
+        self.assertEqual(
+            (c.model_name, c.voice_name, c.output_format),
+            ("local-model", "local-voice", "mp3"),
+        )
+        self.assertEqual(c._openai_endpoint.key, "not-needed")
+
+    def test_openai_kokoro_profile_keeps_preset_defaults(self):
+        self.config.openai_endpoints["kokoro"] = dict(
+            url="http://localhost:8880/v1", preset="kokoro"
+        )
+        c = self.build("openai", dict(endpoint_id="kokoro"))
+        self.assertEqual((c.model_name, c.voice_name), ("tts-1", "af_bella"))
+
     def test_profiles_include_local_presets(self):
         from audiobook_generator.tts_providers.openai_tts_provider import PRESETS
 

@@ -577,6 +577,15 @@ def normalized_options(config, tts, *, retry=False):
         ):
             raise Problem(422, "invalid_option", k)
         options[k] = v
+    # Apply the preset output format before callers check output_format, while
+    # an explicit user choice still wins.
+    if tts.id == "openai" and "output_format" not in tts.options:
+        from audiobook_generator.tts_providers.openai_tts_provider import PRESETS
+
+        preset = profile(config, options.get("endpoint_id", "official")).get("preset")
+        entry = PRESETS.get(preset)
+        if entry and entry.output_format:
+            options["output_format"] = entry.output_format
     return options
 
 
@@ -613,10 +622,18 @@ def build_general_config(
         ep = endpoint(config, identifier)
         if not ep.key and not config.provider_factory_path:
             raise Problem(503, "provider_unavailable")
+        from audiobook_generator.tts_providers.openai_tts_provider import PRESETS
+
         preset = options["openai_preset"] = item.get("preset")
-        if not preset or preset == "kokoro":
-            options.setdefault("model_name", "tts-1" if preset else "gpt-4o-mini-tts")
-            options.setdefault("voice_name", "af_bella" if preset else "alloy")
+        entry = PRESETS.get(preset) if preset else None
+        if entry is None:
+            options.setdefault("model_name", "gpt-4o-mini-tts")
+            options.setdefault("voice_name", "alloy")
+        else:
+            if entry.model:
+                options.setdefault("model_name", entry.model)
+            if entry.voice:
+                options.setdefault("voice_name", entry.voice)
         if (
             not options.get("voice_name")
             or not options.get("model_name")
