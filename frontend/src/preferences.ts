@@ -88,6 +88,9 @@ export function restore(providers: Provider[], reset = false) {
       valid[f.key] = v;
     }
     Object.assign(values, safeOptions(provider, { ...values, ...valid }));
+    // A format the user never saved must keep the endpoint preset default
+    // instead of being repopulated from the schema as an explicit override.
+    if (!("output_format" in prefs.tts.options)) delete values.output_format;
   }
   const parse = { ...initialParse },
     output = { ...initialOutput };

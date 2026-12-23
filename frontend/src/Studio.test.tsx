@@ -461,6 +461,48 @@ it("quotes a custom range without acknowledgement when free and enforces M4B eli
   });
 });
 
+it("keeps M4B eligible when the endpoint supplies the default format", async () => {
+  history.replaceState(null, "", "/books/b");
+  inspectBook();
+  vi.mocked(api.providers).mockResolvedValue({
+    version: 1,
+    providers: [
+      {
+        ...provider,
+        options_schema: {
+          version: 1,
+          fields: [
+            field("endpoint_id", {
+              default: "official",
+              enum: ["official", "ollama"],
+            }),
+            field("output_format", {
+              enum: ["mp3", "raw"],
+              default: "mp3",
+              required: true,
+            }),
+          ],
+        },
+      },
+    ],
+  });
+  render(<App />);
+  await screen.findByLabelText("Chapter range");
+  fireEvent.click(screen.getByText("Output settings"));
+  fireEvent.click(screen.getByLabelText("Create M4B"));
+  expect(screen.getByLabelText("Create M4B")).toBeChecked();
+  fireEvent.change(screen.getByLabelText("Endpoint"), {
+    target: { value: "ollama" },
+  });
+  expect(screen.getByLabelText("output_format")).toHaveValue("");
+  expect(screen.getByLabelText("Create M4B")).toBeEnabled();
+  expect(screen.getByLabelText("Create M4B")).toBeChecked();
+  fireEvent.change(screen.getByLabelText("output_format"), {
+    target: { value: "raw" },
+  });
+  expect(screen.getByLabelText("Create M4B")).toBeDisabled();
+});
+
 it("loads recent books from the API and inspects a selection without uploading", async () => {
   vi.spyOn(api, "status").mockResolvedValue(auth);
   vi.mocked(api.books).mockRestore();

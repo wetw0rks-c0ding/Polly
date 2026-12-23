@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { api } from "./api/client";
@@ -149,6 +150,26 @@ it("lets a new endpoint reset the output format and a later explicit choice win"
   expect(options()).toEqual({ endpoint_id: "ollama", output_format: "wav" });
 });
 
+it("keeps the form valid when an endpoint change clears a format with a server default", () => {
+  const fields = [
+    field("endpoint_id", { default: "official", enum: ["official", "ollama"] }),
+    field("output_format", {
+      enum: ["mp3", "wav"],
+      default: "mp3",
+      required: true,
+    }),
+  ];
+  render(
+    <TestForm p={{ ...provider, options_schema: { version: 1, fields } }} />,
+  );
+  change("Endpoint", "ollama");
+  const format = screen.getByLabelText("output_format");
+  expect(format).toHaveValue("");
+  expect(format).toBeValid();
+  expect(within(format).getByRole("option", { name: "Default" })).toBeEnabled();
+  expect(options()).toEqual({ endpoint_id: "ollama" });
+});
+
 it("keeps custom labels and descriptions in Chinese and excludes sensitive fields from preferences", async () => {
   const { I18nProvider } = await import("./i18n");
   const { remember, restore } = await import("./preferences");
@@ -198,6 +219,42 @@ it("keeps custom labels and descriptions in Chinese and excludes sensitive field
     custom: "soft",
     volume: 1,
     managed: "test",
+  });
+  localStorage.clear();
+});
+
+it("keeps an unsaved output format out of restored preferences", async () => {
+  const { remember, restore } = await import("./preferences");
+  const { initialParse, initialOutput } = await import("./Settings");
+  const p: Provider = {
+    ...provider,
+    options_schema: {
+      version: 1,
+      fields: [
+        field("endpoint_id", {
+          default: "official",
+          enum: ["official", "ollama"],
+        }),
+        field("output_format", {
+          enum: ["mp3", "raw"],
+          default: "mp3",
+          required: true,
+        }),
+      ],
+    },
+  };
+  remember(p, { endpoint_id: "ollama" }, initialParse, initialOutput, 1);
+  expect(restore([p]).values).toEqual({ endpoint_id: "ollama" });
+  remember(
+    p,
+    { endpoint_id: "ollama", output_format: "raw" },
+    initialParse,
+    initialOutput,
+    1,
+  );
+  expect(restore([p]).values).toEqual({
+    endpoint_id: "ollama",
+    output_format: "raw",
   });
   localStorage.clear();
 });

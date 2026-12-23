@@ -233,8 +233,8 @@ function Field({
           f.enum ||
           f.widget === "select" ||
           f.widget === "combobox") ? (
-        <select {...common}>
-          <option value="" disabled={f.required}>
+        <select {...common} required={f.required && f.default == null}>
+          <option value="" disabled={f.required && f.default == null}>
             {waiting
               ? t("Waiting…", "等待中…")
               : source && !current

@@ -240,9 +240,12 @@ function Editor({
     setDraft({ id, range, invalid: false });
   }
   const options = submitted(provider, values);
-  const eligible = !!provider.formats.find(
-    (f) => f.value === options.output_format,
-  )?.m4b_eligible;
+  // An omitted format means the endpoint preset supplies its own default, so
+  // keep M4B available; the server still rejects raw formats with raw_m4b.
+  const eligible =
+    options.output_format == null ||
+    !!provider.formats.find((f) => f.value === options.output_format)
+      ?.m4b_eligible;
   const effective = eligible ? output : { ...output, output_m4b: false };
   // The server validates bitrate even when the input is hidden.
   const submittedOutput = effective.output_m4b
