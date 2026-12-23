@@ -11,6 +11,7 @@ from unittest.mock import patch
 from audiobook_generator.server.config import ServerConfig
 from audiobook_generator.server.endpoints import validate_url
 from audiobook_generator.server.models import Problem
+from audiobook_generator.server.providers import discover, endpoint
 
 from .helpers import Base
 
@@ -311,3 +312,65 @@ class EndpointTests(Base):
         }
         self.assertEqual(sent, {"Bearer sk-supplied"})
         self.assertNotIn(CANARY, json.dumps(server.requests))
+
+    def test_saved_key_reaches_endpoint_and_discovery(self):
+        server = self.probe_server()
+        url = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        self.items(self.save(id="custom", url=url, key=CANARY))
+        self.assertEqual(endpoint(self.config, "custom").key, CANARY)
+        os.environ["OPENAI_API_KEY"] = "sk-official-CANARY"
+        self.assertEqual(endpoint(self.config, "custom").key, CANARY)
+        self.assertEqual(
+            discover(self.config, "custom"), (["probe_voice", "other-voice"], "live")
+        )
+        sent = [
+            value
+            for _, headers in server.requests
+            for name, value in headers.items()
+            if name.lower() == "authorization"
+        ]
+        self.assertEqual(sent, ["Bearer " + CANARY])
+
+    def test_concurrent_save_delete_keeps_reads_working(self):
+        from concurrent.futures import ThreadPoolExecutor
+
+        url = f"http://127.0.0.1:{self.probe_server().server_address[1]}/v1"
+        failures = []
+        stop = threading.Event()
+
+        def writer():
+            try:
+                for _ in range(40):
+                    for call in (
+                        lambda: self.save(id="churn", url=url, key=CANARY),
+                        lambda: self.client.delete(URL + "/churn"),
+                    ):
+                        try:
+                            response = call()
+                            if response.status_code >= 500:
+                                failures.append(("write", response.status_code))
+                        except Exception as exc:  # noqa: BLE001 - recorded as failure
+                            failures.append(("write", repr(exc)))
+            finally:
+                stop.set()
+
+        def reader(path):
+            while not stop.is_set():
+                try:
+                    response = self.client.get(path)
+                    if response.status_code >= 500:
+                        failures.append((path, response.status_code))
+                except Exception as exc:  # noqa: BLE001 - recorded as failure
+                    failures.append((path, repr(exc)))
+                    return
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = [
+                pool.submit(writer),
+                pool.submit(reader, "/api/providers"),
+                pool.submit(reader, "/api/providers/openai/voices?endpoint_id=churn"),
+                pool.submit(reader, "/api/providers/openai/voices?endpoint_id=official"),
+            ]
+            for future in futures:
+                future.result()
+        self.assertEqual(failures, [])

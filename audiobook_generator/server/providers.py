@@ -57,13 +57,24 @@ def installed_models():
     return models
 
 
-def _profile_key(config, identifier):
-    key_env = profile(config, identifier).get("key_env")
+def _endpoint_items(config):
+    from .endpoints import _LOCK
+
+    with _LOCK:
+        return list(config.openai_endpoints.items())
+
+
+def _item_key(config, identifier, item):
+    key_env = item.get("key_env")
     if key_env == "OPENAI_API_KEY":
         if identifier != "official":
             return None
         return credentials.effective_value(config, key_env)
-    return os.getenv(key_env) if key_env else None
+    return (os.getenv(key_env) if key_env else None) or item.get("key")
+
+
+def _profile_key(config, identifier):
+    return _item_key(config, identifier, profile(config, identifier))
 
 
 def available(config, name):
@@ -78,8 +89,8 @@ def available(config, name):
         return bool(credentials.effective_value(config, "GEMINI_API_KEY"))
     if name == "openai":
         return any(
-            _profile_key(config, k) or (k != "official" and not p.get("key_env"))
-            for k, p in config.openai_endpoints.items()
+            _item_key(config, k, p) or (k != "official" and not p.get("key_env"))
+            for k, p in _endpoint_items(config)
         )
     return True
 
@@ -151,7 +162,7 @@ def fields(config, name):
         ]
     elif name == "openai":
         result = [
-            field("endpoint_id", "official", enum=list(config.openai_endpoints)),
+            field("endpoint_id", "official", enum=[k for k, _ in _endpoint_items(config)]),
             language,
             field("model_name", custom=True, source="models", depends=["endpoint_id"]),
             field("voice_name", source="voices", depends=["endpoint_id"], custom=True),
@@ -279,9 +290,13 @@ def catalog(config):
 
 
 def profile(config, identifier):
-    if identifier not in config.openai_endpoints:
+    from .endpoints import _LOCK
+
+    with _LOCK:
+        item = config.openai_endpoints.get(identifier)
+    if item is None:
         raise Problem(422, "invalid_endpoint", "endpoint_id")
-    return config.openai_endpoints[identifier]
+    return item
 
 
 def endpoint(config, identifier):
@@ -295,7 +310,7 @@ def endpoint(config, identifier):
     official = identifier == "official"
     url = httpx.URL(item["url"])
     key = _profile_key(config, identifier)
-    keyless = key if item.get("key_env") else "not-needed"
+    keyless = key if item.get("key_env") or key else "not-needed"
     # Keyless auth may cover any local host; free pricing stays preset-based.
     if (
         not keyless
@@ -472,18 +487,25 @@ class VoiceCache:
 
     def __init__(self, config):
         self.config = config
-        self.locks = {key: threading.Lock() for key in config.openai_endpoints}
+        self.locks = {key: threading.Lock() for key, _ in _endpoint_items(config)}
         self.cache = {}
+        self._map_lock = threading.Lock()
+
+    def ensure(self, identifier):
+        with self._map_lock:
+            return self.locks.setdefault(identifier, threading.Lock())
 
     def clear(self, provider_id=None):
         if provider_id in (None, "openai"):
-            for identifier, lock in self.locks.items():
+            with self._map_lock:
+                locks = list(self.locks.items())
+            for identifier, lock in locks:
                 with lock:
                     self.cache.pop(identifier, None)
 
     def get(self, identifier):
         item = profile(self.config, identifier)
-        with self.locks[identifier]:
+        with self.ensure(identifier):
             revision = fingerprint([item, _profile_key(self.config, identifier)])
             saved = self.cache.get(identifier)
             if saved and saved[0] == revision and saved[1] > time.monotonic():

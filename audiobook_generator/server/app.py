@@ -6,7 +6,6 @@ import importlib.util
 import shutil
 import sqlite3
 import tempfile
-import threading
 from contextlib import ExitStack, asynccontextmanager
 from pathlib import Path
 
@@ -184,7 +183,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
         store = endpoints.EndpointStore(config.data_dir, config)
         store.save(body.id, body.url, body.key, body.allow_private)
         # New profiles need a discovery lock before the shared cache can clear.
-        cache.locks.setdefault(body.id, threading.Lock())
+        cache.ensure(body.id)
         cache.clear("openai")
         return m.EndpointsResponse(endpoints=store.list())
 
@@ -200,7 +199,6 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
         store = endpoints.EndpointStore(config.data_dir, config)
         store.delete(endpoint_id)
         cache.clear("openai")
-        cache.locks.pop(endpoint_id, None)
         return m.EndpointsResponse(endpoints=store.list())
 
     @app.get("/api/providers")
