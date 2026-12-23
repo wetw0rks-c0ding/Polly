@@ -129,7 +129,10 @@ def handle_args():
     discovery.add_argument("--list_providers", action="store_true", help="List registered providers and exit.")
     discovery.add_argument("--list_voices", action="store_true", help="List provider voices and exit.")
     parser.add_argument("--openai_base_url", help="OpenAI-compatible API root including the path prefix.")
-    parser.add_argument("--openai_preset", choices=("kokoro", "localai", "chatterbox"))
+    # Keep --doctor/--version independent of provider clients, so import the preset table here.
+    from audiobook_generator.tts_providers.openai_tts_provider import PRESETS
+
+    parser.add_argument("--openai_preset", choices=tuple(PRESETS))
     parser.add_argument(
         "--log-level", "--log", dest="log", type=parse_log_level, metavar="LEVEL", default="info",
         help="Debug, info (default), warning, error or critical.",

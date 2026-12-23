@@ -49,12 +49,16 @@ class Preset:
     url: str
     model: str | None = None
     voice: str | None = None
+    output_format: str | None = None
+    label: str = ""
 
 
 PRESETS = {
     "kokoro": Preset("http://localhost:8880/v1", "tts-1", "af_bella"),
     "localai": Preset("http://localhost:8080/v1"),
     "chatterbox": Preset("http://localhost:8004/v1"),
+    "ollama": Preset("http://localhost:11434/v1", "phonon", None, "wav", "Ollama Phonon (local)"),
+    "lmstudio": Preset("http://localhost:1234/v1", None, None, "mp3", "LM Studio local TTS"),
 }
 
 
@@ -176,7 +180,7 @@ class OpenAITTSProvider(BaseTTSProvider):
         config.model_name = config.model_name or (preset.model if preset else "gpt-4o-mini-tts")
         config.voice_name = config.voice_name or (preset.voice if preset else "alloy")
         config.speed = 1.0 if config.speed is None else config.speed
-        config.output_format = config.output_format or "mp3"
+        config.output_format = config.output_format or (preset.output_format if preset else None) or "mp3"
         self._client = None
         super().__init__(config)
         if (not config.preview and self.endpoint.official and not self.endpoint.key

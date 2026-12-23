@@ -254,6 +254,48 @@ class TestOpenAiTtsProvider(unittest.TestCase):
         self.assertEqual(provider.get_cost_estimate(12).kind, "unknown")
         self.assertEqual(os.environ, env)
 
+    def test_ollama_preset_defaults_to_phonon_wav(self):
+        config = GeneralConfig(None)
+        config.tts = "openai"
+        config.openai_preset = "ollama"
+        config.voice_name = "Zoey"
+        provider = OpenAITTSProvider(config)
+        self.assertEqual(config.model_name, "phonon")
+        self.assertEqual(config.output_format, "wav")
+        self.assertEqual(provider.get_output_file_extension(), "wav")
+
+    def test_lmstudio_preset_requires_explicit_model_and_voice(self):
+        config = GeneralConfig(None)
+        config.openai_preset = "lmstudio"
+        with self.assertRaisesRegex(ValueError, "--model_name"):
+            OpenAITTSProvider(config)
+        config.model_name = "local-model"
+        with self.assertRaisesRegex(ValueError, "--voice_name"):
+            OpenAITTSProvider(config)
+        config.voice_name = "local-voice"
+        provider = OpenAITTSProvider(config)
+        self.assertEqual(config.output_format, "mp3")
+        self.assertEqual(provider.get_output_file_extension(), "mp3")
+
+    def test_existing_presets_keep_defaults(self):
+        for preset, url, model, voice in (
+            ("kokoro", "http://localhost:8880/v1", "tts-1", "af_bella"),
+            ("localai", "http://localhost:8080/v1", "deployment", "voice"),
+            ("chatterbox", "http://localhost:8004/v1", "deployment", "voice"),
+        ):
+            with self.subTest(preset=preset):
+                config = GeneralConfig(None)
+                config.openai_preset = preset
+                if preset != "kokoro":
+                    config.model_name = "deployment"
+                    config.voice_name = "voice"
+                provider = OpenAITTSProvider(config)
+                self.assertEqual(provider.endpoint.url, url)
+                self.assertEqual(config.model_name, model)
+                self.assertEqual(config.voice_name, voice)
+                self.assertEqual(config.output_format, "mp3")
+                self.assertEqual(provider.get_output_file_extension(), "mp3")
+
     def test_transport_uses_inspected_credentials_and_refuses_redirects(self):
         config = get_openai_config()
         config.openai_base_url = "https://compatible.invalid/prefix/v1"

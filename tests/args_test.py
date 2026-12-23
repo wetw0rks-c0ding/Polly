@@ -800,6 +800,21 @@ raise SystemExit(main())
             setup.assert_not_called()
             generator.assert_not_called()
 
+    def test_list_providers_preset_choices_include_local(self):
+        for preset in ("ollama", "lmstudio"):
+            with (
+                self.subTest(preset=preset),
+                patch("sys.argv", ["program", "book.epub", "out", "--tts", "openai", "--openai_preset", preset]),
+            ):
+                self.assertEqual(handle_args().openai_preset, preset)
+        with (
+            patch("sys.argv", ["program", "book.epub", "out", "--openai_preset", "unknown"]),
+            patch("sys.stderr"),
+            self.assertRaises(SystemExit) as raised,
+        ):
+            handle_args()
+        self.assertEqual(raised.exception.code, 2)
+
     def test_compatible_listing(self):
         with patch("sys.argv", ["program", "--tts", "openai", "--openai_preset", "kokoro",
                                 "--openai_base_url", "http://localhost/v1", "--list_voices"]):
