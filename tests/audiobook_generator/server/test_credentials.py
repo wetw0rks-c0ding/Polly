@@ -119,7 +119,8 @@ class CredentialsTests(Base):
         }
 
     def test_write_only_and_live_catalog(self):
-        self.assertEqual(self.available(), set())
+        # Built-in keyless local profiles (ollama/lmstudio) keep OpenAI available without credentials.
+        self.assertEqual(self.available(), {"openai"})
         initial = self.check(self.client.get(URL))
         self.assertTrue(initial["editable"])
         self.assertEqual(set(initial["providers"]), set(KEYS))
@@ -154,7 +155,8 @@ class CredentialsTests(Base):
             data = self.check(self.client.delete(f"{URL}/{name}"))
             self.assertEqual(data["providers"][name]["source"], "unset")
             remaining.remove(name)
-            self.assertEqual(self.available(), remaining)
+            # Keyless local profiles keep OpenAI available after stored keys are deleted.
+            self.assertEqual(self.available(), remaining | {"openai"})
 
     def test_reject_unmanaged_and_invalid_values(self):
         for key in (
