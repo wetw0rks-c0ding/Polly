@@ -35,7 +35,7 @@ epub-to-audiobook book.epub output --tts openai --model_name tts-1-hd --voice_na
 
 ## OpenAI-compatible servers
 
-Use `--tts openai` for each deployment. The API root comes from `--openai_base_url`, then `OPENAI_BASE_URL`, then the preset, then the official OpenAI API. Include any path prefix such as `/v1`. The WebUI uses only the server environment for the destination.
+Use `--tts openai` for each deployment. The API root comes from `--openai_base_url`, then `OPENAI_BASE_URL`, then the preset, then the official OpenAI API. Include any path prefix such as `/v1`. In the WebUI, add the destination in Settings or select a server-defined endpoint; profiles set in the server environment are read-only there and take precedence over saved endpoints with the same ID.
 
 | Preset | Default API root on the host | Model and voice |
 | --- | --- | --- |
@@ -78,7 +78,7 @@ For a LAN server, add a server profile with `allow_private: true`. This example 
 export ETA_OPENAI_ENDPOINTS='{"ollama":{"url":"http://192.168.1.20:11434/v1","preset":"ollama","label":"LAN Ollama","allow_private":true}}'
 ```
 
-A private LAN endpoint is keyless but has unknown cost because Polly cannot see the server's rates; review the quote. A profile without `allow_private` still refuses a private address. Voice discovery is optional: if the server has no `/audio/voices` route, the CLI warns and you can still enter `--voice_name`, and for `ollama` and `lmstudio` it does not invent cloud voice names.
+A private LAN endpoint is keyless but has unknown cost because Polly cannot see the server's rates; review the quote. A profile without `allow_private` still refuses a private address. In the WebUI, the same policy applies to endpoints saved in Settings: loopback is always allowed, a private address needs the **Allow private network addresses** checkbox, and link-local or metadata addresses are refused even with it; saved keys are write-only in `endpoints.json` (mode `0600`). Voice discovery is optional: if the server has no `/audio/voices` route, the CLI warns and you can still enter `--voice_name`, and for `ollama` and `lmstudio` it does not invent cloud voice names.
 
 Resume records do not store the preset name: they fingerprint the endpoint, model, voice and output format. If you switch presets on the same output folder while forcing identical model, voice and format, `--skip_existing` can reuse audio from the previous preset. Use a fresh output folder when you change presets.
 

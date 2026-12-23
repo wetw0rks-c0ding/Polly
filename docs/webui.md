@@ -77,6 +77,8 @@ Set `ETA_OUTPUT_ROOT` on the server (default `audiobook_output`). The browser's 
 
 Open **Settings** in the WebUI to save or clear write-only API keys for Azure, Gemini and official OpenAI. Studio refreshes immediately. The server stores entries in `ETA_DATA_DIR/credentials.json` (mode `0600` on Unix, restricted access on Windows) and never returns keys to the browser. Environment variables take precedence. By default, editing requires a loopback bind or an `ETA_AUTH_TOKEN`. Set `ETA_UI_CREDENTIALS=0` to disable editing or `ETA_UI_CREDENTIALS=1` to allow it even without that protection. Anyone with UI access can then change saved keys.
 
+The same modal lists local speech servers: Ollama, LM Studio and any custom OpenAI-compatible server, each with a URL, a write-only API key, **Save**, **Test connection** and **Clear saved endpoint**. Saved endpoints take effect in Studio without a restart.
+
 To configure credentials in the server environment, set them before startup. Azure uses `MS_TTS_KEY` and `MS_TTS_REGION`. Gemini accepts `GOOGLE_API_KEY` or `GEMINI_API_KEY`. Use `OPENAI_API_KEY` for the official OpenAI service.
 
 For an OpenAI-compatible service, set `OPENAI_BASE_URL` and `OPENAI_COMPATIBLE_API_KEY`. To offer multiple destinations, define `ETA_OPENAI_ENDPOINTS` as a JSON object and supply each endpoint's key in the named environment variable. The browser selects a server-defined ID.
@@ -91,7 +93,9 @@ To let a trusted WebUI server manage Piper containers, leave both `PIPER_HOST` a
 
 ## Compatible endpoints on private networks
 
-For a trusted service on a Docker network, define a server profile, for example
+Add a local server in **Settings** with its URL and optional API key, choose **Test connection**, then **Save**. Loopback addresses such as `http://localhost:11434/v1` are always allowed. A private network address such as `http://192.168.1.20:8880/v1` also needs the **Allow private network addresses** checkbox; without it, both Test connection and Save refuse the address. Link-local and metadata addresses such as `http://169.254.169.254/v1` are always refused, even with the checkbox. Keys are write-only: the server saves them in `ETA_DATA_DIR/endpoints.json` (mode `0600` on Unix) and never returns them to the browser.
+
+Profiles defined in the server environment stay read-only in Settings and take precedence over a saved endpoint with the same ID. For a trusted service on a Docker network, define a server profile, for example
 
 ```sh
 export ETA_OPENAI_ENDPOINTS='{"local-voice":{"url":"http://kokoro:8880/v1","preset":"kokoro","allow_private":true}}'

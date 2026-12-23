@@ -234,6 +234,26 @@ class EndpointTests(Base):
             self.client.post(URL + "/test", json={"url": url, **body})
         )
 
+    def test_round_trip_probe_save_catalog_delete(self):
+        url = f"http://127.0.0.1:{self.probe_server().server_address[1]}/v1"
+        probed = self.probe(url)
+        self.assertTrue(probed["ok"])
+        self.assertEqual(probed["voices"], ["probe_voice", "other-voice"])
+        saved = self.items(self.save(id="roundtrip", url=url, key=CANARY))[
+            "roundtrip"
+        ]
+        self.assertEqual(saved["source"], "stored")
+        self.assertTrue(saved["has_key"])
+        catalog = self.check(self.client.get("/api/providers"))
+        openai = next(p for p in catalog["providers"] if p["id"] == "openai")
+        field = next(
+            f for f in openai["options_schema"]["fields"] if f["key"] == "endpoint_id"
+        )
+        self.assertIn("roundtrip", field["enum"])
+        remaining = self.items(self.client.delete(URL + "/roundtrip"))
+        self.assertNotIn("roundtrip", remaining)
+        self.assertNotIn("roundtrip", self.config.openai_endpoints)
+
     def test_probe_reports_models_and_voices(self):
         port = self.probe_server().server_address[1]
         result = self.probe(f"http://127.0.0.1:{port}/v1/")
