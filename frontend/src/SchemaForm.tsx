@@ -124,8 +124,11 @@ function Field({
       hiddenDependency = true;
       continue;
     }
-    if (values[key] == null || values[key] === "") waiting = true;
-    else params.set(key, String(values[key]));
+    // The empty select option means "use the schema default", so query
+    // dependents with that default instead of waiting for a value forever.
+    const value = values[key] === "" ? parent.default : values[key];
+    if (value == null || value === "") waiting = true;
+    else params.set(key, String(value));
   }
   const query = params.toString();
   // When the choice chain is hidden, use the field's native widget and limits.

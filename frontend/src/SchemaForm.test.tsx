@@ -170,6 +170,41 @@ it("keeps the form valid when an endpoint change clears a format with a server d
   expect(options()).toEqual({ endpoint_id: "ollama" });
 });
 
+it("keeps dependent choices loading when a defaulted dependency is cleared", async () => {
+  const choices = vi.spyOn(api, "choices").mockResolvedValue({
+    items: [{ value: "m1", label: "m1" }],
+    default: "m1",
+    source: "catalog",
+    warning_code: null,
+    revision: "1",
+  });
+  const fields = [
+    field("endpoint_id", {
+      default: "official",
+      enum: ["official", "ollama"],
+      required: true,
+    }),
+    field("model_name", {
+      choices: { source: "models", depends_on: ["endpoint_id"] },
+    }),
+  ];
+  render(
+    <TestForm p={{ ...provider, options_schema: { version: 1, fields } }} />,
+  );
+  await waitFor(() => expect(choices).toHaveBeenCalledTimes(1));
+  change("Endpoint", "ollama");
+  await waitFor(() => expect(choices).toHaveBeenCalledTimes(2));
+  change("Endpoint", "");
+  const endpoint = screen.getByLabelText("Endpoint");
+  expect(endpoint).toHaveValue("");
+  expect(endpoint).toBeValid();
+  await waitFor(() => expect(choices).toHaveBeenCalledTimes(3));
+  expect(choices.mock.calls[2][2].get("endpoint_id")).toBe("official");
+  await waitFor(() =>
+    expect(screen.getByLabelText("model_name")).not.toBeDisabled(),
+  );
+});
+
 it("keeps custom labels and descriptions in Chinese and excludes sensitive fields from preferences", async () => {
   const { I18nProvider } = await import("./i18n");
   const { remember, restore } = await import("./preferences");
