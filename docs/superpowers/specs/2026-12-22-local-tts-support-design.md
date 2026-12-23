@@ -103,7 +103,7 @@ As of 2026-12-22:
 ## Assumptions
 
 - Ollama's `/v1/audio/speech` compatibility is the supported integration path; Polly does not call Ollama's native `/api/*` endpoints.
-- LM Studio users provide an OpenAI-compatible speech frontend; the default `lmstudio` preset points at the LMS_Speaks default `http://localhost:8880/v1` and can be overridden for other frontends.
+- LM Studio users provide an OpenAI-compatible speech frontend; the default `lmstudio` preset points at LM Studio's server port `http://localhost:1234/v1`, and LMS_Speaks users (which listens on 8880 by default) override the URL for that frontend.
 - Existing provider id `openai` remains the public id for all OpenAI-compatible endpoints in this iteration; a future rename to a dedicated local provider id would be a separate compatibility project.
 - Local network classification uses Python `ipaddress` plus explicit local hostname suffixes; unusual virtual networks can still be reached through server `allow_private: true` and an explicit URL.
 
