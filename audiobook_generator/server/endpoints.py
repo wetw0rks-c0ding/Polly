@@ -234,22 +234,53 @@ class EndpointStore:
                 for identifier, item in self.config.openai_endpoints.items()
             ]
 
-    def save(self, identifier, url, key=None, allow_private=False):
+    def save(self, identifier, url, key=None, allow_private=False, clear_key=False):
         if not isinstance(identifier, str) or not _ID.fullmatch(identifier):
             raise Problem(422, "invalid_endpoint", "id")
-        allow_private = allow_private is True
         with _LOCK:
             stored = self._load()
             managed = self._managed()
             if identifier in self.config.openai_endpoints and identifier not in managed:
                 raise Problem(409, "env_managed", "id")
+            previous = stored.get(identifier)
+            if clear_key:
+                if previous is None:
+                    raise Problem(404, "not_found", "id")
+                private = (
+                    previous.get("allow_private", False)
+                    if allow_private is None
+                    else allow_private is True
+                )
+                normalized = (
+                    previous["url"]
+                    if url is None
+                    else str(validate_url(url, private)).rstrip("/")
+                )
+                entry = {**previous, "url": normalized, "allow_private": private}
+                entry.pop("key", None)
+                stored[identifier] = entry
+                self._write(stored)
+                profile = {
+                    "url": normalized,
+                    "allow_private": private,
+                    "label": self.config.openai_endpoints.get(identifier, {}).get(
+                        "label"
+                    )
+                    or entry.get("label")
+                    or identifier,
+                }
+                self.config.openai_endpoints[identifier] = profile
+                return self._info(identifier, profile, entry)
+            if url is None:
+                raise Problem(422, "invalid_url")
+            allow_private = allow_private is True
             normalized = str(validate_url(url, allow_private)).rstrip("/")
             secret = _normalize_key(key)
             entry = {"url": normalized, "allow_private": allow_private}
             if secret:
                 entry["key"] = secret
-            elif stored.get(identifier, {}).get("key"):
-                entry["key"] = stored[identifier]["key"]
+            elif previous and previous.get("key"):
+                entry["key"] = previous["key"]
             stored[identifier] = entry
             self._write(stored)
             profile = {
@@ -263,7 +294,7 @@ class EndpointStore:
             managed.add(identifier)
             return self._info(identifier, profile, entry)
 
-    def test(self, url, key=None, allow_private=False):
+    def test(self, url, key=None, allow_private=False, identifier=None):
         """Probe one endpoint without persisting or logging anything."""
         allow_private = allow_private is True
         try:
@@ -278,6 +309,14 @@ class EndpointStore:
                 else "invalid_endpoint",
             }
         secret = _normalize_key(key)
+        if identifier and secret is None:
+            with _LOCK:
+                try:
+                    stored = self._load()
+                except Problem:
+                    stored = {}
+                if identifier in self._managed():
+                    secret = _normalize_key(stored.get(identifier, {}).get("key"))
         from .providers import fetch_ids
 
         item = {"url": normalized, "allow_private": allow_private}

@@ -331,6 +331,90 @@ class EndpointTests(Base):
         ]
         self.assertEqual(sent, ["Bearer " + CANARY])
 
+    def test_clear_key_removes_secret_without_deleting_endpoint(self):
+        server = self.probe_server()
+        url = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        saved = self.items(
+            self.save(
+                id="lan-box",
+                url=url,
+                key=CANARY,
+                allow_private=True,
+            )
+        )["lan-box"]
+        self.assertTrue(saved["has_key"])
+        cleared = self.items(
+            self.client.put(URL, json={"id": "lan-box", "clear_key": True})
+        )
+        self.assertEqual(
+            cleared["lan-box"],
+            {
+                "id": "lan-box",
+                "url": url,
+                "label": "lan-box",
+                "local": True,
+                "has_key": False,
+                "allow_private": True,
+                "source": "stored",
+            },
+        )
+        self.assertNotIn("key", json.loads(self.path.read_text())["endpoints"]["lan-box"])
+        self.assertNotIn("key", self.config.openai_endpoints["lan-box"])
+        self.assertNotIn(CANARY, self.path.read_text())
+        self.assertEqual(endpoint(self.config, "lan-box").key, "not-needed")
+        self.assertTrue(self.probe(url, id="lan-box")["ok"])
+        for _, headers in server.requests:
+            self.assertNotIn("authorization", {k.lower() for k in headers})
+        catalog = self.check(self.client.get("/api/providers"))
+        openai = next(p for p in catalog["providers"] if p["id"] == "openai")
+        field = next(
+            f for f in openai["options_schema"]["fields"] if f["key"] == "endpoint_id"
+        )
+        self.assertIn("lan-box", field["enum"])
+        self.assertEqual(
+            self.check(self.client.put(URL, json={"id": "lan-box", "clear_key": True}))
+            ["endpoints"][0]["has_key"],
+            False,
+        )
+        self.check(
+            self.client.put(URL, json={"id": "missing", "clear_key": True}),
+            404,
+            "not_found",
+        )
+
+    def test_probe_uses_saved_key_by_id_and_never_uses_official_key(self):
+        server = self.probe_server()
+        url = f"http://127.0.0.1:{server.server_address[1]}/v1"
+        self.items(self.save(id="custom", url=url, key=CANARY))
+        self.items(self.save(id="keyless", url=url))
+        os.environ["OPENAI_API_KEY"] = "sk-official-CANARY"
+        result = self.probe(url, id="custom")
+        self.assertTrue(result["ok"])
+        sent = {
+            value
+            for _, headers in server.requests
+            for name, value in headers.items()
+            if name.lower() == "authorization"
+        }
+        self.assertEqual(sent, {"Bearer " + CANARY})
+        self.assertNotIn("sk-official-CANARY", json.dumps(server.requests))
+        server.requests.clear()
+        self.assertTrue(self.probe(url, id="custom", key="sk-explicit")["ok"])
+        sent = {
+            value
+            for _, headers in server.requests
+            for name, value in headers.items()
+            if name.lower() == "authorization"
+        }
+        self.assertEqual(sent, {"Bearer sk-explicit"})
+        for body in ({"id": "keyless"}, {"id": "unknown"}):
+            with self.subTest(body=body):
+                server.requests.clear()
+                self.assertTrue(self.probe(url, **body)["ok"])
+                for _, headers in server.requests:
+                    self.assertNotIn("authorization", {k.lower() for k in headers})
+                    self.assertNotIn("CANARY", json.dumps(headers))
+
     def test_concurrent_save_delete_keeps_reads_working(self):
         from concurrent.futures import ThreadPoolExecutor
 

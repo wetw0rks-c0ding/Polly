@@ -182,7 +182,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
     @app.put("/api/settings/endpoints")
     def save_endpoint(body: m.SaveEndpointRequest) -> m.EndpointsResponse:
         store = endpoints.EndpointStore(config.data_dir, config)
-        store.save(body.id, body.url, body.key, body.allow_private)
+        store.save(body.id, body.url, body.key, body.allow_private, body.clear_key)
         # New profiles need a discovery lock before the shared cache can clear.
         cache.ensure(body.id)
         cache.clear("openai")
@@ -192,7 +192,7 @@ def create_app(config: ServerConfig | None = None) -> FastAPI:
     def test_endpoint(body: m.TestEndpointRequest) -> m.EndpointTestResponse:
         store = endpoints.EndpointStore(config.data_dir, config)
         return m.EndpointTestResponse(
-            **store.test(body.url, body.key, body.allow_private)
+            **store.test(body.url, body.key, body.allow_private, body.id)
         )
 
     @app.delete("/api/settings/endpoints/{endpoint_id}")

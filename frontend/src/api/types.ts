@@ -298,9 +298,11 @@ export interface SaveEndpointRequest {
   url: string;
   key?: string;
   allow_private?: boolean;
+  clear_key?: boolean;
 }
 
 export interface TestEndpointRequest {
+  id?: string;
   url: string;
   key?: string;
   allow_private?: boolean;

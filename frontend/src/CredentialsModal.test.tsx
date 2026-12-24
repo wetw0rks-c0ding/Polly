@@ -301,12 +301,13 @@ function stubEndpoints(initial: LocalEndpoint[]) {
         return json({ endpoints: current });
       if (url === "/api/settings/endpoints" && method === "PUT") {
         const body = JSON.parse(String(init.body));
+        const previous = current.find((item) => item.id === body.id);
         const saved: LocalEndpoint = {
           id: body.id,
           url: body.url,
-          label: body.id,
+          label: previous?.label ?? body.id,
           local: true,
-          has_key: Boolean(body.key),
+          has_key: body.clear_key ? false : Boolean(body.key) || Boolean(previous?.has_key),
           allow_private: Boolean(body.allow_private),
           source: "stored",
         };
@@ -422,8 +423,31 @@ it("tests the connection, showing Testing then reachable voices and models", asy
     await lan.findByText(/Reachable · 2 voices · 3 models/),
   ).toBeInTheDocument();
   expect(api.testEndpoint).toHaveBeenCalledWith({
+    id: "lan-box",
     url: "http://192.168.1.20:8880/v1",
-    key: "",
+    allow_private: true,
+  });
+});
+
+it("sends a typed key when testing a saved keyed endpoint", async () => {
+  stubEndpoints([lanEndpoint]);
+  vi.spyOn(api, "testEndpoint").mockResolvedValue({
+    ok: true,
+    models: [],
+    voices: [],
+    error: null,
+  });
+  await openSettings();
+  const lan = within(await screen.findByRole("region", { name: "LAN Box" }));
+  fireEvent.change(lan.getByLabelText(/API key/), {
+    target: { value: "fresh-key" },
+  });
+  fireEvent.click(lan.getByRole("button", { name: "Test connection" }));
+  await waitFor(() => expect(api.testEndpoint).toHaveBeenCalled());
+  expect(api.testEndpoint).toHaveBeenCalledWith({
+    id: "lan-box",
+    url: "http://192.168.1.20:8880/v1",
+    key: "fresh-key",
     allow_private: true,
   });
 });
@@ -440,6 +464,34 @@ it("shows a mapped error when the connection test fails", async () => {
   const lan = within(await screen.findByRole("region", { name: "LAN Box" }));
   fireEvent.click(lan.getByRole("button", { name: "Test connection" }));
   expect(await lan.findByText(/Could not connect/)).toBeInTheDocument();
+});
+
+it("clears a saved key without deleting the endpoint", async () => {
+  const requests = stubEndpoints([lanEndpoint]);
+  await openSettings();
+  const lan = within(await screen.findByRole("region", { name: "LAN Box" }));
+  fireEvent.click(lan.getByRole("button", { name: "Clear saved key" }));
+  await waitFor(() =>
+    expect(lan.getByLabelText(/API key/)).toHaveAttribute(
+      "placeholder",
+      "Enter API key",
+    ),
+  );
+  expect(screen.getByRole("region", { name: "LAN Box" })).toBeInTheDocument();
+  expect(
+    lan.queryByRole("button", { name: "Clear saved key" }),
+  ).toBeNull();
+  const put = requests.mock.calls.find(([, init]) => init?.method === "PUT")!;
+  expect(put[0]).toBe("/api/settings/endpoints");
+  expect(JSON.parse(String(put[1]?.body))).toMatchObject({
+    id: "lan-box",
+    url: "http://192.168.1.20:8880/v1",
+    allow_private: true,
+    clear_key: true,
+  });
+  expect(requests.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(
+    false,
+  );
 });
 
 it("clears a saved endpoint and refreshes the provider catalog", async () => {

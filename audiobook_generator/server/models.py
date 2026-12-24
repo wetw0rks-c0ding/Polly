@@ -78,12 +78,14 @@ class EndpointsResponse(Model):
 
 class SaveEndpointRequest(Model):
     id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
-    url: str = Field(min_length=1, max_length=2048)
+    url: str | None = Field(None, min_length=1, max_length=2048)
     key: str | None = Field(None, max_length=4096, repr=False)
-    allow_private: bool = False
+    allow_private: bool | None = None
+    clear_key: bool = False
 
 
 class TestEndpointRequest(Model):
+    id: str | None = Field(None, pattern=r"^[A-Za-z0-9_-]{1,64}$")
     url: str = Field(min_length=1, max_length=2048)
     key: str | None = Field(None, max_length=4096, repr=False)
     allow_private: bool = False

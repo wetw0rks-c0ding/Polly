@@ -326,11 +326,16 @@ function EndpointRow({
     setBusy(true);
     setStatus({ kind: "testing" });
     try {
-      const result = await api.testEndpoint({
-        url,
-        key,
-        allow_private: allowPrivate,
-      });
+      const body: {
+        id?: string;
+        url: string;
+        key?: string;
+        allow_private: boolean;
+      } = { url, allow_private: allowPrivate };
+      if (endpoint) body.id = endpoint.id;
+      const trimmed = key.trim();
+      if (trimmed || !endpoint?.has_key) body.key = trimmed;
+      const result = await api.testEndpoint(body);
       setStatus(
         result.ok
           ? {
@@ -352,6 +357,32 @@ function EndpointRow({
     setBusy(true);
     try {
       onChanged(await api.deleteEndpoint(endpoint.id));
+    } catch (e) {
+      setStatus({ kind: "error", code: message(e) });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function clearKey() {
+    if (busy || !endpoint || endpoint.source !== "stored" || !endpoint.has_key)
+      return;
+    setBusy(true);
+    try {
+      const next = await api.saveEndpoint({
+        id: endpoint.id,
+        url,
+        allow_private: allowPrivate,
+        clear_key: true,
+      });
+      const saved = next.endpoints.find((item) => item.id === endpoint.id);
+      if (saved) {
+        setUrl(saved.url);
+        setAllowPrivate(saved.allow_private);
+      }
+      setKey("");
+      setStatus({ kind: "saved" });
+      onChanged(next);
     } catch (e) {
       setStatus({ kind: "error", code: message(e) });
     } finally {
@@ -462,6 +493,16 @@ function EndpointRow({
           >
             {t("Test connection", "测试连接")}
           </button>
+          {endpoint?.source === "stored" && endpoint.has_key && (
+            <button
+              type="button"
+              className="quiet"
+              disabled={busy}
+              onClick={() => void clearKey()}
+            >
+              {t("Clear saved key", "清除已保存的密钥")}
+            </button>
+          )}
           {endpoint?.source === "stored" && (
             <button
               type="button"
