@@ -360,6 +360,12 @@ class ProfileTransport(httpx.HTTPTransport):
         for address in addresses:
             ip = ipaddress.ip_address(address[4][0])
             ip = getattr(ip, "ipv4_mapped", None) or ip
+            if ip.version == 6 and ip != ipaddress.ip_address("::1") and ip != ipaddress.ip_address("::"):
+                if ip.packed[:12] == b"\x00" * 12:
+                    ip = ipaddress.ip_address(ip.packed[12:])
+                nat64_prefix = bytes.fromhex("0064ff9b0000000000000000")
+                if ip.version == 6 and ip.packed[:12] == nat64_prefix:
+                    ip = ipaddress.ip_address(ip.packed[12:])
             if (
                 ip.is_link_local
                 or ip.is_multicast

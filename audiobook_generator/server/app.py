@@ -31,6 +31,7 @@ BODY_FIELDS = (
     m.LoginRequest.model_fields.keys()
     | m.UpdateCredentialsRequest.model_fields.keys()
     | m.SaveEndpointRequest.model_fields.keys()
+    | m.TestEndpointRequest.model_fields.keys()
     | m.CreateJobRequest.model_fields.keys()
     | m.RetryJobRequest.model_fields.keys()
 )

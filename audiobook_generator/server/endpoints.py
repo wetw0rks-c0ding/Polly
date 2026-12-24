@@ -31,10 +31,29 @@ def _host_ip(host):
 def _check_address(raw, allow_private):
     ip = ipaddress.ip_address(raw.split("%")[0])
     ip = getattr(ip, "ipv4_mapped", None) or ip
+    # Unwrap IPv4-compatible IPv6 (::a.b.c.d) and NAT64 (64:ff9b::/96).
+    unwrapped = False
+    if ip.version == 6 and ip != ipaddress.ip_address("::1") and ip != ipaddress.ip_address("::"):
+        if ip.packed[:12] == b"\x00" * 12:
+            ip = ipaddress.ip_address(ip.packed[12:])
+            unwrapped = True
+        nat64_prefix = bytes.fromhex("0064ff9b0000000000000000")
+        if (not unwrapped) and ip.version == 6 and ip.packed[:12] == nat64_prefix:
+            ip = ipaddress.ip_address(ip.packed[12:])
+            unwrapped = True
     if ip.is_link_local or ip.is_multicast or ip.is_unspecified:
         raise Problem(422, "forbidden_address")
-    if not (ip.is_loopback or ip.is_global or (allow_private and ip.is_private)):
-        raise Problem(422, "forbidden_address")
+    privileged_loopback = (
+        not unwrapped
+        and ip in (ipaddress.ip_address("127.0.0.1"), ipaddress.ip_address("::1"))
+    )
+    if ip.is_global:
+        return
+    if allow_private and ip.is_private:
+        return
+    if privileged_loopback:
+        return
+    raise Problem(422, "forbidden_address")
 
 
 def validate_url(raw, allow_private):
@@ -337,8 +356,12 @@ class EndpointStore:
     def apply(self):
         """Merge stored endpoints into the live map; environment profiles win."""
         with _LOCK:
+            try:
+                stored = self._load()
+            except Problem:
+                raise ValueError(f"Corrupt endpoint store: {self.path}") from None
             managed = set()
-            for identifier, entry in self._load().items():
+            for identifier, entry in stored.items():
                 if identifier in self.config.openai_endpoints:
                     continue
                 profile = {
